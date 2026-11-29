@@ -23,8 +23,8 @@
 ## About
 
 dojo puts your Claude Code and Codex accounts in one place. Keep several logins on each machine, see
-how much of each one's limits you've used, and pick up a Claude conversation on another account when
-one runs out. It works on your own computer and on machines you reach over SSH.
+how much of each one's limits you've used, and continue a Claude conversation on any account. It
+works on your own computer and on machines you reach over SSH.
 
 ## Features
 
