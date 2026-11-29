@@ -8,7 +8,7 @@ import type { Tool } from '../accounts/config.ts';
 import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import { signInCommand, type DashboardAction, type SignInAction } from './actions.ts';
-import { remoteControlNotice } from '../daemon/claude-projects.ts';
+import { describeSettings, pendingNotice, remoteControlNotice } from '../daemon/claude-projects.ts';
 import {
   accountItems,
   accountKey,
@@ -1897,9 +1897,14 @@ export class DashboardController {
             (project): Metric => ({
               label:
                 (project.primary ? 'Primary' : 'Extra') + (observed ? ' · ' + project.state : ''),
-              value:
-                projectPath(project.folder) +
-                (observed && project.message ? ' · ' + project.message : ''),
+              value: [
+                projectPath(project.folder),
+                describeSettings(project.settings),
+                observed && project.message,
+                observed && project.pending && pendingNotice,
+              ]
+                .filter(Boolean)
+                .join(' · '),
               tone:
                 observed && project.state === 'running'
                   ? 'good'

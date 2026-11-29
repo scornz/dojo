@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, readdir, readFile, realpath, rename, rm, stat, truncate } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Account } from '../accounts/config.ts';
 import type { Context } from '../core/context.ts';
 import { writeJson } from '../core/files.ts';
-import { projectFolders, remoteControlApproval, type ProjectStatus } from './claude-projects.ts';
+import {
+  projectFolders,
+  remoteControlApproval,
+  remoteControlArgs,
+  type ProjectStatus,
+} from './claude-projects.ts';
 import { startClaude } from './providers.ts';
 import {
   daemonPaths,
@@ -293,6 +298,7 @@ export async function reconcileClaudeWorkers(
       continue;
     }
     let owned = current.get(target.folder)?.worker;
+    const args = remoteControlArgs(a, target);
     try {
       let directory;
       try {
@@ -333,18 +339,14 @@ export async function reconcileClaudeWorkers(
         const canonical = await realpath(target.folder);
         if (canonical !== target.folder)
           throw new Error('The configured directory now resolves to a different path.');
-        const suffix =
-          basename(canonical)
-            .replace(/[^\p{L}\p{N}._-]+/gu, '-')
-            .slice(0, 32) || 'project';
-        const prefix = target.primary
-          ? a.name
-          : a.name + '-' + suffix + '-' + digest(canonical).slice(0, 8);
         const launch: Launch = { at: Date.now(), failure: launches.get(file)?.failure };
         launches.set(file, launch);
-        owned = await startClaude(c, a, canonical, prefix, logFile(file), (code) => {
-          launch.code = code;
-        });
+        owned = {
+          ...(await startClaude(c, a, canonical, args, logFile(file), (code) => {
+            launch.code = code;
+          })),
+          projectArgs: args,
+        };
         try {
           await writeJson(file, {
             ...owned,
@@ -357,13 +359,22 @@ export async function reconcileClaudeWorkers(
           throw error;
         }
       }
+      // A server started before dojo recorded its options used the defaults.
+      const started = owned.projectArgs ?? remoteControlArgs(a, { ...target, settings: undefined });
+      const pending = started.join('\0') !== args.join('\0') && { pending: true as const };
       // A server that failed stays reported as failing until its replacement settles.
       const launch = launches.get(file);
       if (launch?.failure && Date.now() - launch.at < settleMs)
-        rows.push({ ...target, state: 'unavailable', pid: owned.pid, message: launch.failure });
+        rows.push({
+          ...target,
+          state: 'unavailable',
+          pid: owned.pid,
+          message: launch.failure,
+          ...pending,
+        });
       else {
         if (launch) delete launch.failure;
-        rows.push({ ...target, state: 'running', pid: owned.pid });
+        rows.push({ ...target, state: 'running', pid: owned.pid, ...pending });
       }
     } catch (error) {
       check();

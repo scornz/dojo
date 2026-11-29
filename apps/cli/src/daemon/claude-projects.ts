@@ -1,8 +1,14 @@
 import { checkProfileRoot } from '../accounts/layout.ts';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { join, parse, resolve } from 'node:path';
-import { accountNameSchema, editConfig, readConfig, type Account } from '../accounts/config.ts';
+import { basename, join, parse, resolve } from 'node:path';
+import {
+  accountNameSchema,
+  editConfig,
+  readConfig,
+  type Account,
+  type ProjectSettings,
+} from '../accounts/config.ts';
 import { readClaudeLogin } from '../accounts/identity.ts';
 import { accountArgument, accountLabel } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
@@ -16,11 +22,13 @@ import {
 } from './providers.ts';
 
 export type ProjectAction = 'set-primary' | 'add' | 'remove';
-export type ProjectFolder = { folder: string; primary: boolean };
+export type ProjectFolder = { folder: string; primary: boolean; settings?: ProjectSettings };
 export type ProjectStatus = ProjectFolder & {
   state: 'running' | 'stopped' | 'starting' | 'unavailable';
   pid?: number;
   message?: string;
+  // The running server was started with other settings. They apply at its next start.
+  pending?: true;
 };
 const projectMessages = {
   input: 'Use an existing project directory on the selected machine.',
@@ -37,6 +45,8 @@ const projectMessages = {
   trustWrite: 'Claude could not save trust for this project in the selected account.',
   trustRead: 'Could not read Claude project trust for the selected account.',
   consentWrite: 'Claude could not save Remote Control approval for the selected account.',
+  unknown: 'Serve this folder first with dojo rc set-primary or dojo rc add.',
+  capacity: 'Capacity does not apply to --spawn session.',
 };
 // A short form of the notice Claude shows before it first enables Remote Control.
 export const remoteControlNotice =
@@ -66,11 +76,52 @@ export class ProjectError extends Error {
 }
 export function projectFolders(account: Account, hostFolder: string): ProjectFolder[] {
   const primary = account.rc?.primary ?? hostFolder;
-  return [...new Set([primary, ...(account.rc?.additional ?? [])])].map((folder) => ({
-    folder,
-    primary: folder === primary,
-  }));
+  return [...new Set([primary, ...(account.rc?.additional ?? [])])].map((folder) => {
+    const settings = account.rc?.settings?.[folder];
+    return { folder, primary: folder === primary, ...(settings && { settings }) };
+  });
 }
+// Sessions are named after the account unless the project sets a name: main for the default
+// account, otherwise the account's name, or its email's local part when dojo named the account.
+export function defaultServerName(account: Account): string {
+  return /^account-\d+$/.test(account.name) && account.email
+    ? account.email.split('@')[0]
+    : account.name;
+}
+export function remoteControlArgs(account: Account, project: ProjectFolder): string[] {
+  const { spawn = 'same-dir', name, capacity } = project.settings ?? {};
+  const base = defaultServerName(account);
+  // An extra project's sessions also carry its folder name and a short hash of its path.
+  const label =
+    name ??
+    (project.primary
+      ? base
+      : base +
+        '-' +
+        (basename(project.folder)
+          .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+          .slice(0, 32) || 'project') +
+        '-' +
+        createHash('sha256').update(project.folder).digest('hex').slice(0, 8));
+  return [
+    '--spawn',
+    spawn,
+    ...(capacity && spawn !== 'session' ? ['--capacity', String(capacity)] : []),
+    '--remote-control-session-name-prefix',
+    label,
+    ...(name || !project.primary ? ['--name', label] : []),
+  ];
+}
+export function describeSettings(settings: ProjectSettings | undefined): string {
+  return [
+    settings?.spawn,
+    settings?.name && 'name ' + settings.name,
+    settings?.capacity && 'capacity ' + settings.capacity,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+export const pendingNotice = 'New settings apply when this server restarts.';
 export function projectRevision(account: Account, hostFolder: string): string {
   return createHash('sha256')
     .update(
@@ -204,6 +255,7 @@ export async function editClaudeProjects(
   action: ProjectAction,
   canonicalFolder: string,
   expectedProjects?: string,
+  settings: ProjectSettings = {},
 ): Promise<void> {
   accountNameSchema.parse(name);
   const unlock = await acquireLock(join(context.paths.config, 'account-changes.lock'));
@@ -233,12 +285,21 @@ export async function editClaudeProjects(
       const extras = new Set(row.rc?.additional ?? []);
       if (action === 'set-primary') {
         extras.delete(canonicalFolder);
-        row.rc = { primary: canonicalFolder, additional: [...extras] };
+        row.rc = { ...row.rc, primary: canonicalFolder, additional: [...extras] };
       } else {
         if (action === 'remove') extras.delete(canonicalFolder);
         else if (canonicalFolder !== plan.primary) extras.add(canonicalFolder);
         row.rc = { ...row.rc, additional: [...extras] };
       }
+      // A folder's settings go when it is no longer served.
+      const served = new Set([row.rc.primary, ...extras]);
+      const all = Object.fromEntries(
+        Object.entries(row.rc.settings ?? {}).filter(([folder]) => served.has(folder)),
+      );
+      if (Object.keys(settings).length)
+        all[canonicalFolder] = mergeSettings(all[canonicalFolder], settings);
+      row.rc.settings = all;
+      if (!Object.keys(all).length) delete row.rc.settings;
     });
   } finally {
     await unlock();
@@ -280,6 +341,58 @@ export async function enableRemoteControl(context: Context, name: string): Promi
   await daemonRequest(context, 'reconcile', { tool: 'claude', name }).catch(() =>
     context.signal.throwIfAborted(),
   );
+}
+
+function mergeSettings(
+  current: ProjectSettings | undefined,
+  change: ProjectSettings,
+  reset = false,
+) {
+  const settings = { ...(reset ? {} : current), ...change };
+  if (settings.spawn === 'session') {
+    if (change.capacity) throw new ProjectError(projectMessages.capacity);
+    delete settings.capacity;
+  }
+  return settings;
+}
+
+// Saves options for a served folder. A running server keeps its options until it restarts.
+export async function editProjectSettings(
+  context: Context,
+  name: string,
+  input: string,
+  change: ProjectSettings,
+  reset = false,
+): Promise<{ folder: string; settings: ProjectSettings }> {
+  accountNameSchema.parse(name);
+  const config = await readConfig(context);
+  const stored = config.accounts.find((a) => a.name === name && a.tool === 'claude');
+  if (!stored) throw new ProjectError(projectMessages.account);
+  if (stored.changePending) throw new ProjectError(projectMessages.pending);
+  const hostFolder = await realpath(config.hostFolder).catch(() => config.hostFolder);
+  const served = projectFolders(stored, hostFolder).map((p) => p.folder);
+  let folder = absoluteInput(context, input);
+  if (!served.includes(folder)) folder = await resolveProjectFolder(context, input);
+  if (!served.includes(folder)) throw new ProjectError(projectMessages.unknown);
+  let settings: ProjectSettings = {};
+  await editConfig(context, (c) => {
+    const row = c.accounts.find((a) => a.name === name && a.tool === 'claude');
+    if (!row || projectRevision(row, hostFolder) !== projectRevision(stored, hostFolder))
+      throw new ProjectError(projectMessages.changed);
+    settings = mergeSettings(row.rc?.settings?.[folder], change, reset);
+    row.rc = { ...row.rc };
+    // Settings are kept by folder, so name the default primary folder.
+    if (!row.rc.primary && folder === hostFolder) row.rc.primary = folder;
+    row.rc.settings = { ...row.rc.settings, [folder]: settings };
+    if (!Object.keys(settings).length) delete row.rc.settings[folder];
+    if (!Object.keys(row.rc.settings).length) delete row.rc.settings;
+  });
+  // Lets a running daemon show the change as pending.
+  const { daemonRequest } = await import('./control.ts');
+  await daemonRequest(context, 'reconcile', { tool: 'claude', name }).catch(() =>
+    context.signal.throwIfAborted(),
+  );
+  return { folder, settings };
 }
 
 // Asks after sign-in in place of Claude's own first-run question, which a background server

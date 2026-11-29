@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import type { Context } from '../core/context.ts';
 import { daemonStatus } from '../daemon/control.ts';
+import { pendingNotice } from '../daemon/claude-projects.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
 import {
   diagnosticText,
@@ -59,6 +60,8 @@ function appendDiagnostics(
   if (relay) lines.push('  ' + scope + ' · Relay · ' + relay);
   else if (server) lines.push('  ' + scope + ' · ' + onHost(server, host));
   if (sessions) lines.push('  ' + scope + ' · Sessions · ' + sessions);
+  for (const project of account.rcProjects ?? [])
+    if (project.pending) lines.push('  ' + scope + ' · ' + project.folder + ' · ' + pendingNotice);
 }
 
 // Who a sign-in warning is about, for an account that may have no email yet.
