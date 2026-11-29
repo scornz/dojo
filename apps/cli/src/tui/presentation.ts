@@ -6,6 +6,7 @@ import {
   formatPercent,
   hasEmptyQuotaInventory,
   formatUsageTime as date,
+  isOldReading,
   usageSourceLabel,
 } from '../usage/display.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
@@ -160,6 +161,7 @@ function codexRuntime(account: AccountStatus): Metric[] {
 }
 
 function quotas(u?: UsageReading): Metric[] {
+  const old = u && isOldReading(u);
   return (
     [
       ['5h used', u?.fiveHour],
@@ -172,7 +174,7 @@ function quotas(u?: UsageReading): Metric[] {
             label,
             value: formatPercent(window.percent),
             percent: window.percent,
-            tone: window.percent >= 90 ? 'warn' : 'accent',
+            tone: old ? 'muted' : window.percent >= 90 ? 'warn' : 'accent',
           },
         ]
       : [],
@@ -217,7 +219,12 @@ function reading(
     ).flatMap(([label, t]) => (t ? [{ label, value: date(t) }] : [])),
     {
       label: 'Usage reading',
-      value: usageSourceLabel(u.source) + ' · ' + date(u.observedAt) + (host ? ' · ' + host : ''),
+      value:
+        usageSourceLabel(u.source) +
+        ' · ' +
+        date(u.observedAt) +
+        (isOldReading(u) ? ' (old)' : '') +
+        (host ? ' · ' + host : ''),
     },
     ...(hasEmptyQuotaInventory(u) ? [{ label: 'Quota windows', value: 'None reported' }] : []),
     ...billingDetails(tool, u),
@@ -287,30 +294,13 @@ function measured(p: Placement): UsageReading | undefined {
     ? usage
     : undefined;
 }
-function identityUsage(entries: Placement[]): {
-  fields: Metric[];
-  meters: Metric[];
-  byProfile?: boolean;
-} {
+function identityUsage(entries: Placement[]): { fields: Metric[]; meters: Metric[] } {
   const observations = entries
     .flatMap((p) => {
       const usage = measured(p);
       return usage ? [{ p, usage }] : [];
     })
     .sort((a, b) => Date.parse(b.usage.observedAt) - Date.parse(a.usage.observedAt));
-  // A workspace display name is not a stable identifier across profile observations.
-  if (entries[0].account.tool === 'codex' && observations.length > 1) {
-    return {
-      fields: [
-        {
-          label: 'Usage by profile',
-          value: 'Select a host profile for its workspace usage and credits.',
-        },
-      ],
-      meters: [],
-      byProfile: true,
-    };
-  }
   // Keep one dated source. A credits-only response from another host must not replace a reported quota window.
   const source =
     observations.find(
@@ -447,7 +437,7 @@ export function accountItems(
         const email = verifiedIdentity(entries[0])!;
         const count = new Set(entries.map((p) => p.host.alias)).size;
         const provider = tool === 'claude' ? 'Claude' : 'Codex';
-        const { meters, fields, byProfile } = identityUsage(entries);
+        const { meters, fields } = identityUsage(entries);
         const warning = entries.some((p) => p.account.warning);
         return {
           row: {
@@ -456,11 +446,7 @@ export function accountItems(
             tool,
             subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts') + pending,
             compactSubtitle: count + (count === 1 ? ' host' : ' hosts') + pending,
-            ...(warning
-              ? { badge: 'attention', tone: 'warn' as const }
-              : byProfile
-                ? { badge: 'Usage by profile' }
-                : {}),
+            ...(warning ? { badge: 'attention', tone: 'warn' as const } : {}),
             metrics: meters,
           },
           entity: { kind: 'group', entries },
