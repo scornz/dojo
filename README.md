@@ -50,6 +50,10 @@ Each machine also needs the Claude Code or Codex CLI for the accounts you add th
 dojo keeps itself up to date. To stop that, turn off **Settings → Automatic updates**, or set
 `automatic = false` under `[updates]` in `~/.dojo/config.toml`. Run `dojo update` to update by hand.
 
+To remove dojo from a machine, run `dojo uninstall`. It keeps `~/.dojo`, which holds your settings
+and the sign-ins for accounts you added; delete that folder to remove those too. If you installed
+dojo with Homebrew or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
+
 ## Usage
 
 Run `dojo` to open the dashboard. The first time, a short guide walks you through setup. You can

@@ -18,7 +18,9 @@ const interrupt = () => {
 process.on('SIGINT', interrupt);
 process.once('SIGTERM', cancel);
 try {
-  if (packaged) await (await import('./core/install.ts')).handOff(context, process.argv.slice(2));
+  // Uninstalling from a package-manager copy must not install the managed copy first.
+  if (packaged && process.argv.slice(2).find((arg) => !arg.startsWith('-')) !== 'uninstall')
+    await (await import('./core/install.ts')).handOff(context, process.argv.slice(2));
   await buildProgram(context).parseAsync(process.argv);
 } catch (error) {
   context.stderr(`dojo: ${error instanceof Error ? error.message : String(error)}`);

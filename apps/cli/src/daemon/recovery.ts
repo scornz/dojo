@@ -75,7 +75,8 @@ async function readStartupHook(home: string, canonicalHome: string, name: string
   return { path: canonicalTarget, existing };
 }
 
-export async function planRecoveryHooks(context: Context) {
+// Plans the startup file edits that add the recovery hooks, or remove them when install is false.
+export async function planRecoveryHooks(context: Context, install = true) {
   const home = context.paths.home;
   const canonicalHome = await realpath(home);
   const launcher = recoveryPaths(context).launcher;
@@ -88,7 +89,7 @@ export async function planRecoveryHooks(context: Context) {
       name === '.tmux.conf.local'
         ? `run-shell -b ${shellQuote(command)}`
         : `if [ -x ${shellQuote(launcher)} ]; then ${command} || true; fi`;
-    const text = replaceRecoveryHook(original, markers, commandWithGuard);
+    const text = replaceRecoveryHook(original, markers, install ? commandWithGuard : undefined);
     if (original !== text) edits.push({ path, text, mode: existing?.mode ?? 0o600 });
   }
   return edits;
