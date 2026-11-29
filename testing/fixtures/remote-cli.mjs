@@ -248,7 +248,11 @@ if (
 ) {
   writeFileSync(
     join(dir, 'fixture-rc.json'),
-    JSON.stringify({ pid: process.pid, cwd: process.cwd() }),
+    JSON.stringify({
+      pid: process.pid,
+      cwd: process.cwd(),
+      terminal: process.env.FIXTURE_TERMINAL,
+    }),
   );
   writeFileSync(
     join(dir, 'fixture-rc-' + process.pid + '.json'),

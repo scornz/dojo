@@ -37,6 +37,9 @@ export async function installBootstrap(
     (manifestPath ? await readBundleManifest(manifestPath, context.version) : undefined);
   const asset = manifest?.assets[platformTarget()];
   if (asset) await verifyBundleFile(source, asset);
+  const { daemonMode, noteStoppedDaemon } = await import('../daemon/install.ts');
+  // A daemon you run yourself sees the new version and exits for your restart loop.
+  const manual = (await daemonMode(context, true)) === 'manual';
   let release: (() => Promise<void>) | undefined;
   for (let attempt = 0; attempt < 60; attempt++) {
     release = await acquireLock(context.paths.updateLock);
@@ -110,7 +113,7 @@ export async function installBootstrap(
           'The installed executable changed during verification. Retry before replacing it.',
         );
       let stopped = false;
-      if (existing) {
+      if (existing && !manual) {
         const { daemonStatus } = await import('../daemon/control.ts');
         if ((await daemonStatus(context)).daemon) {
           const { stopInstalledDaemon } = await import('../daemon/install.ts');
@@ -157,6 +160,7 @@ export async function installBootstrap(
   if (asset) await verifyBundleFile(context.paths.executable, asset);
   if (sourceBundle) await rememberBundle(context, sourceBundle);
   context.stdout(`Installed dojo ${installed} in ${context.paths.bin}.`);
+  if (manual) await noteStoppedDaemon(context, context.stdout);
 }
 
 // Homebrew and npm launch their copy with DOJO_BOOTSTRAP=1. On first run it installs itself as

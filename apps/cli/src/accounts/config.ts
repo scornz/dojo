@@ -29,6 +29,7 @@ const machineSchema = z.object({
   accounts: z.array(accountSchema).default([]),
   tui: z.unknown().optional(),
   updates: z.looseObject({ automatic: z.boolean().optional() }).optional(),
+  daemon: z.looseObject({ mode: z.enum(['service', 'manual']).optional() }).optional(),
 });
 export type MachineConfig = z.infer<typeof machineSchema>;
 

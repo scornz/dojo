@@ -134,6 +134,27 @@ esac
     assert.match(await readFile(service, 'utf8'), /daemon/);
     console.log(`PASS ${transport} installer verifies and launches the native binary`);
   }
+  // With the daemon in manual mode, installs and updates add no service.
+  const manual = async (base) => {
+    for (const file of [
+      'Library/LaunchAgents/local.dojo.daemon.plist',
+      '.config/systemd/user/dojo.service',
+      '.dojo/daemon/installed',
+    ])
+      await assert.rejects(readFile(join(base, file)), { code: 'ENOENT' });
+    assert.match(await readFile(join(base, '.dojo/config.toml'), 'utf8'), /mode = "manual"/);
+  };
+  const manualHome = join(root, 'manual-home');
+  await mkdir(manualHome);
+  const manualInstall = spawnSync('/bin/sh', [join(dist, 'install.sh'), '--manual-daemon'], {
+    env: { ...env, HOME: manualHome },
+    timeout: 30_000,
+    encoding: 'utf8',
+  });
+  assert.equal(manualInstall.status, 0, manualInstall.stderr);
+  assert.match(manualInstall.stdout, /Start it with dojo daemon run/);
+  await manual(manualHome);
+  console.log('PASS the installer option sets up a manual daemon with no service');
   env.FIXTURE_TRANSPORT = 'gh';
   env.FIXTURE_PRERELEASE = 'true';
   run(installed, ['update', '--latest'], 1);
@@ -229,6 +250,15 @@ esac
     assert.equal(run(installed, ['version']), nextVersion);
     console.log(`PASS explicit update installs the verified ${transport} release`);
   }
+  const manualUpdate = spawnSync(join(manualHome, '.local/bin/dojo'), ['update'], {
+    env: { ...env, HOME: manualHome, FIXTURE_TRANSPORT: 'gh' },
+    timeout: 30_000,
+    encoding: 'utf8',
+  });
+  assert.equal(manualUpdate.status, 0, manualUpdate.stderr);
+  assert.match(manualUpdate.stdout, new RegExp(`dojo ${nextVersion} installed`));
+  await manual(manualHome);
+  console.log('PASS an update keeps manual daemon mode and adds no service');
   // A Homebrew or npm copy sets itself up on first run and then always defers to the managed copy.
   const packagedHome = join(root, 'packaged-home');
   const packaged = join(root, 'packaged', 'dojo');
@@ -258,6 +288,12 @@ esac
   assert.equal(launch(['--version']).stdout.trim(), 'managed version');
   assert.equal(launch(['version'], { DOJO_NO_UPDATE: '1' }).stdout.trim(), version);
   console.log('PASS a package-manager copy installs the managed copy once, then hands off to it');
+  const packagedManual = join(root, 'packaged-manual');
+  await mkdir(packagedManual);
+  const manualFirst = launch(['version'], { HOME: packagedManual, DOJO_DAEMON_MODE: 'manual' });
+  assert.match(manualFirst.stderr, /Start it with dojo daemon run/);
+  await manual(packagedManual);
+  console.log('PASS DOJO_DAEMON_MODE=manual sets up a package-manager install with no service');
   // dojo-next, the internal build before the public release, is replaced like an older version.
   const nextHome = join(root, 'next-home');
   const nextManaged = join(nextHome, '.local/bin/dojo');

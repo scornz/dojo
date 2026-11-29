@@ -1,9 +1,10 @@
 import { installUsageHook } from '../usage/install.ts';
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { adoptMain } from '../accounts/config.ts';
+import { z } from 'zod';
+import { adoptMain, editConfig, readConfig } from '../accounts/config.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonStatus, ensureDaemon, stopDaemon } from './control.ts';
@@ -20,6 +21,23 @@ import { daemonPaths, readIdentity } from './state.ts';
 type Backend = 'launchd' | 'systemd' | 'shell';
 const service = 'dojo.service';
 const label = 'local.dojo.daemon';
+const modes = z.enum(['service', 'manual']);
+export type DaemonMode = z.infer<typeof modes>;
+export const notRunning = 'The Dojo daemon is not running. Start it with dojo daemon run.';
+
+// In manual mode dojo installs no service and you run `dojo daemon run` yourself. Installers read
+// DOJO_DAEMON_MODE first, and installDaemon saves the mode for later installs and updates.
+export async function daemonMode(context: Context, installer = false): Promise<DaemonMode> {
+  const chosen = installer ? context.env.DOJO_DAEMON_MODE : undefined;
+  if (chosen && !modes.safeParse(chosen).success)
+    throw new Error('DOJO_DAEMON_MODE must be service or manual.');
+  return (chosen as DaemonMode) || ((await readConfig(context)).daemon?.mode ?? 'service');
+}
+
+// Says how to start the daemon when none is running.
+export async function noteStoppedDaemon(context: Context, print = context.stderr): Promise<void> {
+  if (!(await readIdentity(context, daemonPaths(context).pid))) print(notRunning);
+}
 
 function installedMarker(context: Context): string {
   return join(context.paths.config, 'daemon', 'installed');
@@ -143,6 +161,10 @@ function launchAgentPath(context: Context): string {
   return join(context.paths.home, 'Library', 'LaunchAgents', `${label}.plist`);
 }
 
+function unitPath(context: Context): string {
+  return join(context.paths.home, '.config', 'systemd', 'user', service);
+}
+
 async function writeLaunchAgent(context: Context): Promise<void> {
   const path = launchAgentPath(context);
   const target = `${launchDomain()}/${label}`;
@@ -211,7 +233,18 @@ async function startBackend(context: Context, backend: Backend): Promise<void> {
   }
 }
 
-export async function startInstalledDaemon(context: Context): ReturnType<typeof ensureDaemon> {
+// In manual mode this only reports the daemon. When it is not running, it fails, or with required
+// false it says how to start it.
+export async function startInstalledDaemon(
+  context: Context,
+  required = true,
+): ReturnType<typeof ensureDaemon> {
+  if ((await daemonMode(context)) === 'manual') {
+    const status = await daemonStatus(context);
+    if (!status.daemon && required) throw new Error(notRunning);
+    if (!status.daemon) context.stderr(notRunning);
+    return status;
+  }
   const release = await serviceLock(context);
   try {
     const backend = await installedBackend(context);
@@ -228,35 +261,52 @@ export async function startInstalledDaemon(context: Context): ReturnType<typeof 
   }
 }
 
+async function stopService(context: Context, backend?: Backend): Promise<void> {
+  if (backend === 'launchd') {
+    const target = `${launchDomain()}/${label}`;
+    await requireServiceCommand(
+      context,
+      ['launchctl', 'disable', target],
+      'disable its launch agent',
+    );
+    if (await serviceCommand(context, ['launchctl', 'print', target])) {
+      await requireServiceCommand(
+        context,
+        ['launchctl', 'bootout', target],
+        'unload its launch agent',
+      );
+    }
+  } else if (backend === 'systemd') {
+    await requireServiceCommand(
+      context,
+      ['systemctl', '--user', 'disable', '--now', service],
+      'stop its user unit',
+    );
+  } else if (backend === 'shell') await stopRecovery(context);
+  await stopDaemon(context);
+}
+
 export async function stopInstalledDaemon(context: Context): Promise<void> {
   const release = await serviceLock(context);
   try {
-    const backend = await installedBackend(context);
-    if (backend === 'launchd') {
-      const target = `${launchDomain()}/${label}`;
-      await requireServiceCommand(
-        context,
-        ['launchctl', 'disable', target],
-        'disable its launch agent',
-      );
-      if (await serviceCommand(context, ['launchctl', 'print', target])) {
-        await requireServiceCommand(
-          context,
-          ['launchctl', 'bootout', target],
-          'unload its launch agent',
-        );
-      }
-    } else if (backend === 'systemd') {
-      await requireServiceCommand(
-        context,
-        ['systemctl', '--user', 'disable', '--now', service],
-        'stop its user unit',
-      );
-    } else if (backend === 'shell') await stopRecovery(context);
-    await stopDaemon(context);
+    await stopService(context, await installedBackend(context));
   } finally {
     await release();
   }
+}
+
+// Stops a daemon that an installed service runs, then removes the service and the recovery hooks.
+// A daemon you started yourself keeps running.
+async function removeService(context: Context): Promise<void> {
+  const backend = await installedBackend(context);
+  if (backend) await stopService(context, backend);
+  for (const edit of await planRecoveryHooks(context, false))
+    await writeManagedFile(edit.path, edit.text, edit.mode);
+  await rm(launchAgentPath(context), { force: true });
+  await rm(unitPath(context), { force: true });
+  if (backend === 'systemd')
+    await serviceCommand(context, ['systemctl', '--user', 'daemon-reload']);
+  await rm(installedMarker(context), { force: true });
 }
 
 export async function prepareInstalledAccounts(
@@ -267,18 +317,30 @@ export async function prepareInstalledAccounts(
   await adoptMain(context, firstInstall);
 }
 
-export async function installDaemon(context: Context): Promise<Backend> {
+export async function installDaemon(
+  context: Context,
+  mode?: DaemonMode,
+): Promise<Backend | 'manual'> {
   await access(context.paths.executable, constants.X_OK);
+  const selected = mode ?? (await daemonMode(context, true));
   const release = await serviceLock(context);
   try {
-    const backend = await serviceBackend(context);
-    const home = context.paths.home;
+    const backend = selected === 'service' ? await serviceBackend(context) : undefined;
     const edits = backend === 'shell' ? await planRecoveryHooks(context) : [];
     await prepareInstalledAccounts(context);
+    await editConfig(context, (config) => {
+      if (selected === 'manual' || config.daemon?.mode)
+        config.daemon = { ...config.daemon, mode: selected };
+    });
     try {
       await installUsageHook(context);
     } catch {
       context.stderr('Claude usage status-line setup could not be completed.');
+    }
+    if (!backend) {
+      await removeService(context);
+      await noteStoppedDaemon(context);
+      return 'manual';
     }
     if (backend === 'systemd') {
       await requireServiceCommand(
@@ -286,7 +348,7 @@ export async function installDaemon(context: Context): Promise<Backend> {
         ['loginctl', 'enable-linger'],
         'enable systemd user lingering',
       );
-      const path = join(home, '.config', 'systemd', 'user', service);
+      const path = unitPath(context);
       const unit = systemdUnit(context);
       const existing = await readManagedFile(path);
       if (
