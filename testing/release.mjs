@@ -267,7 +267,8 @@ esac
   await mkdir(dirname(nextReceipt));
   await writeFile(nextReceipt, '{}');
   const nextConfig = join(nextHome, '.dojo/config.toml');
-  await writeFile(nextConfig, '[updates]\nautomatic = false\n');
+  const nextFolder = JSON.stringify(join(nextHome, '.dojo/host'));
+  await writeFile(nextConfig, `hostFolder = ${nextFolder}\n\n[updates]\nautomatic = false\n`);
   assert.equal(launch(['version'], { HOME: nextHome }).stdout.trim(), version);
   assert.equal(digest(await readFile(nextManaged)), digest(await readFile(native)));
   await assert.rejects(readFile(nextReceipt), { code: 'ENOENT' });
