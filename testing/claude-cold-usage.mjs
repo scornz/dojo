@@ -41,18 +41,32 @@ try {
       return true;
     });
   const count = async () => Number(await readFile(join(profile, 'fixture-native-count'), 'utf8'));
+  await writeFile(join(profile, 'fixture-claude-version'), '2.1.326');
+  const old = await poll();
+  assert.equal(old.state, 'unsupported');
+  assert.match(old.message, /needs Claude Code 2\.1\.330 or later.*Found 2\.1\.326\./);
+  await writeFile(join(profile, 'fixture-claude-version'), '2.1.332');
+  clock += 59_999;
+  assert.equal((await poll()).state, 'unsupported');
+  clock += 1;
   await writeFile(answer, JSON.stringify({ rate_limits: null, session: { total_cost_usd: 99 } }));
-  assert.equal((await poll()).state, 'unreported');
-  for (const [i, delay] of [30000, 60000, 120000, 300000].entries()) {
-    clock += delay - 1;
+  const blank = await poll();
+  assert.equal(blank.state, 'unreported');
+  assert.equal(blank.message, 'Claude returned no usage numbers. Retrying in 5 min.');
+  console.log('PASS an updated Claude Code clears the version message within a minute');
+  for (const [i, minutes] of [5, 10, 20, 30].entries()) {
+    clock += minutes * 60_000 - 1;
     assert.equal((await poll()).state, 'unreported');
     assert.equal(await count(), i + 1);
     clock += 1;
     if (i === 0) await writeFile(answer, JSON.stringify({ session: {} }));
-    assert.equal((await poll()).state, 'unreported');
+    const retried = await poll();
+    assert.equal(retried.state, 'unreported');
+    assert.match(retried.message, new RegExp('Retrying in ' + [10, 20, 30, 30][i] + ' min'));
     assert.equal(await count(), i + 2);
   }
   assert.equal(observed, undefined);
+  console.log('PASS replies without usage numbers back off from 5 to 30 minutes');
   const row = {
     ...account,
     auth: 'signed_in',
@@ -77,7 +91,7 @@ try {
   const weekly = {
     kind: 'weekly_all',
     percent: 0,
-    resets_at: new Date(realClock() + 3600000).toISOString(),
+    resets_at: new Date(realClock() + 24 * 3600000).toISOString(),
   };
   await writeFile(answer, JSON.stringify({ rate_limits: { limits: [weekly] } }));
   clock += 30000;

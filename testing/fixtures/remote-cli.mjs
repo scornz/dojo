@@ -50,11 +50,11 @@ if (
 } else if (tool === 'claude' && args[0] === 'auth' && args[1] === 'login') {
   process.exitCode = email ? 0 : 1;
 } else if (tool === 'claude' && args.join(' ') === '--version') {
-  console.log(
-    existsSync(join(dir, 'fixture-native-usage'))
-      ? '2.1.330 (Claude Code)'
-      : '2.1.100 (Claude Code)',
+  const version = fixtureVersion(
+    'fixture-claude-version',
+    existsSync(join(dir, 'fixture-native-usage')) ? '2.1.330' : '2.1.100',
   );
+  console.log(version + ' (Claude Code)');
 } else if (tool === 'claude' && args.includes('--input-format')) {
   const must = [
     '--safe-mode',
@@ -82,7 +82,10 @@ if (
       throw new Error('Expected only get_usage control request');
     const count = join(dir, 'fixture-native-count');
     writeFileSync(count, String(1 + (existsSync(count) ? Number(readFileSync(count, 'utf8')) : 0)));
-    const report = JSON.parse(readFileSync(join(dir, 'fixture-native-usage'), 'utf8'));
+    // Like Claude Code, skip the usage request when nonessential traffic is off.
+    const report = process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+      ? { rate_limits_available: true, rate_limits: null }
+      : JSON.parse(readFileSync(join(dir, 'fixture-native-usage'), 'utf8'));
     console.log(
       JSON.stringify({
         type: 'control_response',
