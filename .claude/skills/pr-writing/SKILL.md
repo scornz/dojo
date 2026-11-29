@@ -24,7 +24,7 @@ Conventional Commits, checked by commitlint in CI: `<type>(<optional scope>): <s
 
 ## Body
 
-Use exactly this shape. Keep it under 100 words, not counting the footer.
+Use exactly this shape. Keep it under 100 words.
 
 ```markdown
 One plain sentence on what changed and why.
@@ -33,15 +33,12 @@ One plain sentence on what changed and why.
 - Another one, only if it matters.
 
 Testing: what you ran and what happened.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 - Write 2–4 bullets, each under about 15 words. A trivial fix may use one.
 - `Testing:` names what you actually ran and the result, or `N/A` with a short reason. Skip routine
   checks CI already runs.
-- End with that footer line exactly, with nothing after it.
-- No headers, `<details>`, bold, tables or other emoji.
+- No headers, `<details>`, bold, tables or emoji.
 - Put each paragraph and bullet on one line: GitHub shows every newline as a line break.
 
 ## Wording
@@ -58,7 +55,7 @@ reviewer never had.
 
 ## Before posting
 
-- [ ] Under 100 words without the footer: `grep -v 'Generated with' body.md | wc -w`.
+- [ ] Under 100 words: `wc -w < body.md`.
 - [ ] A newcomer to dojo can follow every sentence without opening the diff.
 - [ ] Nothing repeats the diff: no file names, function lists or test inventories.
 - [ ] The title passes: `printf '%s\n' "$TITLE" | pnpm exec commitlint`.
