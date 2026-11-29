@@ -266,9 +266,12 @@ esac
   const nextReceipt = join(nextHome, '.dojo/preview-source.json');
   await mkdir(dirname(nextReceipt));
   await writeFile(nextReceipt, '{}');
+  const nextConfig = join(nextHome, '.dojo/config.toml');
+  await writeFile(nextConfig, '[updates]\nautomatic = false\n');
   assert.equal(launch(['version'], { HOME: nextHome }).stdout.trim(), version);
   assert.equal(digest(await readFile(nextManaged)), digest(await readFile(native)));
   await assert.rejects(readFile(nextReceipt), { code: 'ENOENT' });
+  assert.doesNotMatch(await readFile(nextConfig, 'utf8'), /automatic/);
   console.log('PASS a package-manager copy replaces an installed dojo-next');
 } finally {
   await rm(root, { recursive: true, force: true });

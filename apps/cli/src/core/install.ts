@@ -19,7 +19,7 @@ import {
   probeExecutable,
 } from './product.ts';
 import { isPreviewBuild, platformTarget } from './env.ts';
-import { defaultPreviewUpdates } from './update-policy.ts';
+import { defaultPreviewUpdates, forgetPreviewUpdates } from './update-policy.ts';
 import { acquireLock } from './lock.ts';
 import { compareVersions, releaseVersionSchema, runInstalled } from './update.ts';
 
@@ -132,7 +132,10 @@ export async function installBootstrap(
       }
       temporary = undefined;
       installed = context.version;
-      if (predecessor) await forgetBundle(context);
+      if (predecessor) {
+        await forgetBundle(context);
+        await forgetPreviewUpdates(context);
+      }
     }
     const { prepareInstalledAccounts } = await import('../daemon/install.ts');
     await prepareInstalledAccounts(context, !existing);

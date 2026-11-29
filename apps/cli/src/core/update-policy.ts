@@ -17,3 +17,11 @@ export async function defaultPreviewUpdates(context: Context): Promise<void> {
       config.updates = { ...config.updates, automatic: false };
   });
 }
+
+// dojo-next preview installs turned automatic updates off unless the user chose. Undo that when
+// Dojo replaces dojo-next.
+export async function forgetPreviewUpdates(context: Context): Promise<void> {
+  await editConfig(context, (config) => {
+    if (config.updates?.automatic === false) delete config.updates.automatic;
+  });
+}
