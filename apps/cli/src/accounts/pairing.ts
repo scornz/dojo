@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { Context } from '../core/context.ts';
 import { AppServer } from '../daemon/appserver.ts';
 import type { Account } from './config.ts';
+import { accountArgument } from './naming.ts';
 
 const remoteStatus = z.object({ status: z.string(), environmentId: z.string().nullable() });
 const signedIn = z.object({
@@ -131,7 +132,11 @@ export async function pairAccount(context: Context, account: Account): Promise<v
       if (next.phone !== roles.phone || next.desktop !== roles.desktop) code = undefined;
       roles = next;
     }
-    context.stderr('Pairing can be continued with dojo add codex ' + account.name + '.');
+    context.stderr(
+      'Pairing can be continued with dojo pair codex ' +
+        accountArgument(account) +
+        ' --device phone.',
+    );
   } finally {
     terminal?.close();
     context.signal.removeEventListener('abort', abort);

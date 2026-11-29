@@ -202,15 +202,17 @@ export async function runSignIn(
     )
       issue = signInIssues.claudeLogin;
     if (/unknown option.+--no-pair/i.test(line)) incompatible = true;
-    if (/^dojo: .*(?:different email|did not match the email recorded)/i.test(line))
-      issue = signInIssues.identity;
-    if (/^dojo: This login already belongs to /.test(line)) issue = signInIssues.alreadyRegistered;
-    if (/^dojo: Unknown account/.test(line)) issue = signInIssues.unknownAccount;
+    // Dojo's own answer on which account was signed in, and what it did about it.
+    if (
+      /^dojo: (?:You signed in as |\S+@\S+ is already on this machine\.|No (?:Claude|Codex) account matches )/.test(
+        line,
+      )
+    )
+      issue = line.slice(6);
     if (
       /^(?:successfully logged in|logged in successfully|login successful|successfully signed in)(?:[.!]|$)/i.test(
         line,
-      ) ||
-      /^(?:claude|codex) [a-z][a-z0-9-]* is signed in as /.test(line)
+      )
     ) {
       providerDone = true;
       url = undefined;

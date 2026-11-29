@@ -284,10 +284,10 @@ function row(d: Drawing, item: ScreenRow, area: Area): void {
     : area.h === 1
       ? item.compactSubtitle
       : undefined;
-  const defaultName = item.defaultProfile && item.title === 'main';
-  const nameRoom = defaultName
-    ? Math.min(14, inner - metricSpace)
-    : Math.max(8, Math.min(m.page === 'overview' && item.tool ? 19 : 12, columns(item.title)));
+  const nameRoom = Math.max(
+    8,
+    Math.min(m.page === 'overview' && item.tool ? 19 : 12, columns(item.title)),
+  );
   const badgeLimit = m.page === 'sessions' ? 21 : item.badge?.startsWith('relay ') ? 19 : 15;
   const badgeWidth =
     badge && inner - metricSpace >= 20
@@ -300,13 +300,10 @@ function row(d: Drawing, item: ScreenRow, area: Area): void {
   if (selected || focused)
     for (let i = 0; i < area.h; i++)
       c.text(area.x + 1, area.y + i, 1, '▌', paint(accent, bg, true, selected));
-  const title = defaultName
-    ? titleWidth >= 22
-      ? 'main · Default profile'
-      : titleWidth >= 14
-        ? 'main · Default'
-        : 'main'
-    : item.title;
+  const title =
+    item.defaultProfile && columns(item.title) + 10 <= titleWidth
+      ? item.title + ' · default'
+      : item.title;
   c.text(x, area.y, titleWidth, title, paint(p.text, bg, selected || focused, selected));
   if (area.h === 2)
     c.text(

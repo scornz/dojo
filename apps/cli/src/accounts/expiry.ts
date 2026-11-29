@@ -2,6 +2,7 @@ import { linuxExpiry } from './linux-expiry.ts';
 import type { Context } from '../core/context.ts';
 import { accountEnv, type Account } from './config.ts';
 import { readClaudeLogin, type ClaudeLogin } from './identity.ts';
+import { accountLabel, loginCommand } from './naming.ts';
 
 const skew = 10 * 60_000;
 const isContended = /another process.{0,80}refresh|refresh.{0,80}(in progress|locked)/i;
@@ -89,7 +90,7 @@ export class ClaudeRefresh {
 
 export function expiryWarning(
   account: Account,
-  auth: Pick<ClaudeLogin, 'loginExpiresAt' | 'refreshExpiresAt'>,
+  auth: Pick<ClaudeLogin, 'email' | 'loginExpiresAt' | 'refreshExpiresAt'>,
   now = Date.now(),
 ): string | undefined {
   const at = Math.min(auth.loginExpiresAt ?? Infinity, auth.refreshExpiresAt ?? Infinity);
@@ -100,5 +101,6 @@ export function expiryWarning(
     days === 0
       ? kind + ' deadline has passed'
       : kind + ' expires in ' + days + ' day' + (days === 1 ? '' : 's');
-  return account.name + ' ' + when + '. Run dojo login ' + account.tool + ' ' + account.name + '.';
+  const who = account.email ?? auth.email ?? accountLabel(account);
+  return who + ' ' + when + '. Run ' + loginCommand(account) + '.';
 }
