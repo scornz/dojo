@@ -14,6 +14,8 @@ export const identitySchema = z.object({
   projectFolder: z.string().optional(),
   projectAccount: z.string().optional(),
   projectDirectory: z.string().optional(),
+  // The options a Remote Control server started with.
+  projectArgs: z.array(z.string()).optional(),
 });
 export type ProcessIdentity = z.infer<typeof identitySchema>;
 

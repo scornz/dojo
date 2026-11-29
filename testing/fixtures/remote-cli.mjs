@@ -240,12 +240,8 @@ if (
     );
     process.exit(1);
   }, 1000);
-} else if (
-  tool === 'claude' &&
-  args[0] === 'remote-control' &&
-  args[1] === '--spawn' &&
-  args[2] === 'same-dir'
-) {
+} else if (tool === 'claude' && args[0] === 'remote-control' && args[1] === '--spawn') {
+  const option = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
   writeFileSync(
     join(dir, 'fixture-rc.json'),
     JSON.stringify({ pid: process.pid, cwd: process.cwd() }),
@@ -254,8 +250,10 @@ if (
     join(dir, 'fixture-rc-' + process.pid + '.json'),
     JSON.stringify({
       cwd: process.cwd(),
-      prefix: args[args.indexOf('--remote-control-session-name-prefix') + 1],
-      name: args.includes('--name') ? args[args.indexOf('--name') + 1] : null,
+      spawn: option('--spawn'),
+      capacity: option('--capacity'),
+      prefix: option('--remote-control-session-name-prefix'),
+      name: option('--name'),
     }),
   );
   process.once('SIGTERM', () => {
