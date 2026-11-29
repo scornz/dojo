@@ -13,7 +13,7 @@ function run(args) {
   const code = call(args);
   writeFileSync(
     join(home, 'fixture-keychain.log'),
-    JSON.stringify([args[0], option(args, '-s'), code]) + '\n',
+    JSON.stringify([args[0], option(args, '-a'), option(args, '-s'), code]) + '\n',
     {
       flag: 'a',
     },

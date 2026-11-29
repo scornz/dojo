@@ -24,6 +24,8 @@ const env = {
   PATH: commands + ':/usr/bin:/bin',
   DOJO_NO_UPDATE: '1',
   DOJO_TMUX_SOCKET: 'dojo-daemon-' + process.pid,
+  // The stand-in Keychain files items under the user name, which bun and node look up differently.
+  USER: 'dojo-fixture',
   DOJO_TEST_ONLY: '1',
   ANTHROPIC_API_KEY: 'fixture-only',
   OPENAI_API_KEY: 'fixture-only',
