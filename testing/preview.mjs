@@ -23,7 +23,7 @@ const local = join(root, 'local'),
   peer = join(root, 'peer'),
   tools = join(root, 'tools'),
   files = join(root, 'preview files');
-const nativeTarget = process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64';
+const nativeTarget = `${process.platform}-${process.arch}`;
 const manifest = JSON.parse(await readFile(join(bundle, 'manifest.json'), 'utf8'));
 const name = 'dojo-' + nativeTarget,
   version = manifest.version,
@@ -81,7 +81,11 @@ esac\n`,
 }
 try {
   for (const d of [local, peer, tools, files]) await mkdir(d, { mode: 0o700 });
-  for (const n of ['install.sh', 'manifest.json', 'dojo-linux-x64', 'dojo-darwin-arm64']) {
+  for (const n of [
+    'install.sh',
+    'manifest.json',
+    ...Object.keys(manifest.assets).map((t) => 'dojo-' + t),
+  ]) {
     try {
       await link(join(bundle, n), join(files, n));
     } catch {
