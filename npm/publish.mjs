@@ -25,6 +25,7 @@ function write(name, manifest, files) {
     JSON.stringify({ name, ...common, ...manifest }, null, 2),
   );
   copyFileSync('LICENSE', join(dir, 'LICENSE'));
+  copyFileSync('README.md', join(dir, 'README.md'));
   for (const [from, to] of Object.entries(files)) copyFileSync(from, join(dir, to));
   return { name, dir };
 }
@@ -48,11 +49,6 @@ const launcher = write(
     optionalDependencies: Object.fromEntries(packages.map(({ name }) => [name, version])),
   },
   { 'npm/dojo.js': 'dojo.js' },
-);
-writeFileSync(
-  join(launcher.dir, 'README.md'),
-  'A terminal dashboard for Claude Code and Codex accounts across your machines.\n\n' +
-    'Run `dojo` after installing. See https://github.com/scornz/dojo.\n',
 );
 
 // Publish the binaries before the launcher that depends on them.

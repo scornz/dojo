@@ -77,7 +77,7 @@ const contrast: ThemePalette = {
   codex: 'a1f5ed',
 };
 
-// Monokai Pro (CE) color values are MIT licensed. See LICENSE and CONTRIBUTING.md.
+// Monokai Pro (CE) color values are MIT licensed. See README.md.
 const monokai: ThemePalette = {
   canvas: '2d2a2e',
   chrome: '221f22',

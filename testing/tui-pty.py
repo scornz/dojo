@@ -54,7 +54,7 @@ class Terminal:
         self.pending = ""
 
     def resize(self, height, width):
-        self.width = width
+        self.height, self.width = height, width
         fcntl.ioctl(
             self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0)
         )
@@ -88,6 +88,30 @@ class Terminal:
             self.pump(0.04)
         if not condition():
             raise AssertionError(why + "\n" + "\n".join(self.rows.values())[:4500])
+
+    def busy(self):
+        # The independent activity cell in the bottom-right corner.
+        return self.rows.get(self.height, "").rstrip().endswith(("|", "/", "-", "\\", "*"))
+
+    def settle(self):
+        # Wait until drawing pauses for 0.25s, so animations have finished even on slow runners.
+        deadline = time.monotonic() + 5
+        while select.select([self.master], [], [], 0.25)[0]:
+            self.pump(0)
+            assert time.monotonic() < deadline, "Screen never settled"
+
+    def redraws(self, seconds):
+        # Rows drawn during `seconds`, apart from the activity cell, which slow reads may toggle.
+        start, cell = len(self.raw), self.width - 2
+        footer = self.rows.get(self.height, "")
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            self.pump(0.02)
+        drawn = [(int(y), SGR.sub("", line)) for y, line in ROW.findall(self.raw[start:].decode("utf8", "replace"))]
+        return [
+            (y, line) for y, line in drawn
+            if y != self.height or line[:cell] + line[cell + 1 :] != footer[:cell] + footer[cell + 1 :]
+        ]
 
     def label(self, word, last=False, roster=False):
         hits = [
@@ -378,11 +402,10 @@ def run(binary):
                 "About did not show measured author information",
             )
             before_logo = len(term.raw)
-            ending = time.monotonic() + 0.9
-            while time.monotonic() < ending:
-                term.pump(0.025)
-            logo_rows = [SGR.sub("", line) for _, line in ROW.findall(term.raw[before_logo:].decode("utf8","replace"))]
-            assert len({line for line in logo_rows if "." in line or "#" in line or "@" in line}) > 2
+            def art_frames():
+                logo_rows = [SGR.sub("", line) for _, line in ROW.findall(term.raw[before_logo:].decode("utf8","replace"))]
+                return len({line for line in logo_rows if "." in line or "#" in line or "@" in line})
+            term.until(lambda: art_frames() > 2, "About art did not animate")
             term.send(b"\x1b")
             term.until(lambda: not term.label("About Dojo"), "About did not close")
             term.send(b"p")
@@ -393,12 +416,8 @@ def run(binary):
             term.send(b"\x1b")
             term.until(lambda: not term.label("Daemon status unavailable"), "Problems did not close")
             assert ENTER in term.raw and b"\x1b[?1006h" in term.raw
-            until = time.monotonic() + 0.35
-            while time.monotonic() < until:
-                term.pump(0.02)
-            quiet = len(term.raw)
-            term.pump(0.25)
-            assert len(term.raw) == quiet, "Idle screen repainted"
+            term.settle()
+            assert not term.redraws(0.25), "Idle screen repainted"
             old = len(term.raw)
             term.pointer("Refresh", 35)
             term.until(
@@ -408,19 +427,16 @@ def run(binary):
             accounts[0]["usage"]["fiveHour"]["percent"] = 97
             term.send(b"r")
             term.wait_text("97%")
-            until = time.monotonic() + 0.30
-            while time.monotonic() < until:
-                term.pump(0.02)
-            animation = SGR.sub("", term.raw[before:].decode("utf8", "replace"))
-            meters = {}
-            for row, text in ROW.findall(term.raw[before:].decode("utf8", "replace")):
-                visible = SGR.sub("", text)
-                if "░" in visible or "█" in visible:
-                    meters.setdefault(row, set()).add(visible)
-            assert (
-                max(map(len, meters.values()), default=0) >= 3
-                and "\x1b[2J" not in animation
-            ), "No differential quota animation"
+            def meter_frames():
+                meters = {}
+                for row, text in ROW.findall(term.raw[before:].decode("utf8", "replace")):
+                    visible = SGR.sub("", text)
+                    if "░" in visible or "█" in visible:
+                        meters.setdefault(row, set()).add(visible)
+                return max(map(len, meters.values()), default=0)
+            term.until(lambda: meter_frames() >= 3, "No differential quota animation")
+            term.settle()
+            assert b"\x1b[2J" not in term.raw[before:], "Quota animation cleared the screen"
             term.click("All hosts")
             term.wait_text("Choose host scope")
             term.click("fixture · local", True)
@@ -503,14 +519,10 @@ def run(binary):
             )
             term.click("Close session")
             term.wait_text("Cancel")
+            # The held read lights the activity cell, which clears once the changed list is applied.
+            term.until(term.busy, "Held session read did not show activity")
             (home / "release-session").touch()
-            term.until(
-                lambda: not (home / "hold-session").exists(),
-                "Updated source was not observed",
-            )
-            until = time.monotonic() + 0.12
-            while time.monotonic() < until:
-                term.pump(0.02)
+            term.until(lambda: not term.busy(), "Updated source was not applied")
             term.click("Close session", True)
             term.wait_text("session changed")
             term.click("Cancel", True)
@@ -526,9 +538,7 @@ def run(binary):
             term.click("Hosts")
             term.send(b"r")
             term.wait_text("More")
-            until = time.monotonic() + 0.25
-            while time.monotonic() < until:
-                term.pump(0.025)
+            term.settle()
             underline = next(y for y, row in term.rows.items() if "━" in row)
             steady = term.rows[underline]
             before_wheel = len(term.raw)
@@ -757,15 +767,9 @@ def first_run(binary):
             term.wait_text("1 of 4")
             assert term.label("▄▀▀▀█ ▄▀▀▀▄") and term.label("[Esc] Close")
             before_logo = len(term.raw)
-            deadline = time.monotonic() + 1.2
-            while time.monotonic() < deadline:
-                term.pump(0.02)
-            logo_rows = [SGR.sub("", line) for _, line in ROW.findall(term.raw[before_logo:].decode("utf8", "replace"))]
-            assert any("•" in line for line in logo_rows), "Logo badges did not move"
-            assert term.label("│ ● ● │───────│ ● ● │"), "Logo did not settle"
-            quiet = len(term.raw)
-            term.pump(0.3)
-            assert len(term.raw) == quiet, "Settled logo repainted"
+            term.until(lambda: "•" in SGR.sub("", term.raw[before_logo:].decode("utf8", "replace")), "Logo badges did not move")
+            term.until(lambda: term.label("│ ● ● │───────│ ● ● │"), "Logo did not settle")
+            assert not term.redraws(0.3), "Settled logo repainted"
             term.send(b"\r")
             term.wait_text("2 of 4")
             term.wait_text("found no Claude or Codex sign-ins")
@@ -821,11 +825,7 @@ def first_run(binary):
             term.wait_text("Welcome to Dojo")
             assert term.label("│ ● ● │───────│ ● ● │"), "Reduced motion did not start settled"
             assert not any("•" in row for row in term.rows.values())
-            paused = len(term.raw)
-            deadline = time.monotonic() + 0.4
-            while time.monotonic() < deadline:
-                term.pump(0.025)
-            assert len(term.raw) == paused, "Reduced-motion welcome repainted"
+            assert not term.redraws(0.4), "Reduced-motion welcome repainted"
             term.click("Next")
             term.wait_text("2 of 4")
             term.send(b"\x1b")
@@ -941,7 +941,6 @@ def refresh_and_scroll(binary):
             config = home / ".dojo/config.toml"
             config.write_text("hosts = []\n" + config.read_text().split("\n", 1)[1])
             term = Terminal(binary, home, height=height, width=width)
-            spinner = lambda: term.rows.get(height, "").rstrip().endswith(("|", "/", "-", "\\", "*"))
             def current():
                 for row in term.rows.values():
                     mark = re.search(r"▌\s*(session-\d+)", row[:width//2])
@@ -954,7 +953,7 @@ def refresh_and_scroll(binary):
                 observed = False
                 while time.monotonic() < deadline:
                     term.pump(0.012)
-                    observed |= spinner()
+                    observed |= term.busy()
                 return observed
 
             try:
@@ -984,30 +983,38 @@ def refresh_and_scroll(binary):
                 y, x = term.label("session-11", roster=True)
                 term.send(f"\x1b[<65;{x+1};{y}M".encode() * 3)
                 selected(14)
-                pump(0.22)
+                term.settle()
+                # A refresh ends when its session read lands; session 13 turns blocked to mark that frame.
+                # On macOS the refresh first runs two osascript desktop-app checks (80-160ms on CI), so
+                # the cell may light there, but never before 160ms or after the refresh.
+                sessions[12]["status"] = "blocked"
+                row = term.label("session-13", roster=True)[0]
                 base = dict(term.rows)
-                before = calls.count("status")
+                sent_at = time.monotonic()
+                early = []
+                def landed():
+                    early.append(term.busy() and time.monotonic() - sent_at < 0.16)
+                    return "blocked" in term.rows.get(row, "")
                 term.send(b"r")
-                term.until(lambda: calls.count("status") > before, "Fast refresh never executed")
-                # A quick refresh ends inside the 160ms activity delay. Hosted macOS runners can be
-                # slower than that, so there the cell may appear and must then clear.
-                flashed = pump(0.20)
-                assert not flashed or sys.platform == "darwin", "Fast refresh flashed the busy indicator"
-                term.until(lambda: not spinner(), "Activity cell stayed on after refresh")
-                assert term.rows == base
+                term.until(landed, "Fast refresh never finished")
+                assert not any(early), "Refresh flashed the busy indicator before 160ms"
+                term.until(lambda: not term.busy(), "Activity cell stayed on after refresh")
+                assert not pump(0.20), "Fast refresh flashed the busy indicator"
+                assert {k:v for k,v in term.rows.items() if k != row} == {k:v for k,v in base.items() if k != row}
+                base = dict(term.rows)
 
                 hold = home / "hold-status"
                 hold.touch()
                 sent_at = time.monotonic()
                 term.send(b"r")
                 term.until(lambda: (home / "pending-status").exists(), "Slow refresh never executed")
-                term.until(spinner, "Slow refresh did not use the independent activity cell")
+                term.until(term.busy, "Slow refresh did not use the independent activity cell")
                 assert time.monotonic() - sent_at >= 0.13
                 assert {k:v for k,v in term.rows.items() if k != height} == {k:v for k,v in base.items() if k != height}
                 assert term.rows[height][:width-2] == base[height][:width-2]
                 selected(14)
                 hold.unlink()
-                term.until(lambda: not spinner(), "Activity cell stayed on after refresh")
+                term.until(lambda: not term.busy(), "Activity cell stayed on after refresh")
                 assert term.rows == base
                 term.send(b"q")
                 term.finish()
@@ -1161,6 +1168,7 @@ else:
             term.send(b"\x1b")
             term.wait_text("CLI sign-in")
             term.send(b"3")
+            term.wait_text("SSH hosts")
             term.click("projects-peer", roster=True)
             term.wait_text("Accounts on this host")
             term.relation(
@@ -1229,6 +1237,7 @@ else:
             term.wait_text("Profile unavailable")
             assert not term.label("Change primary")
             term.send(b"3")
+            term.wait_text("SSH hosts")
             term.click("projects-peer", roster=True)
             term.relation("main", manage=True)
             term.click("Remote Control projects")
