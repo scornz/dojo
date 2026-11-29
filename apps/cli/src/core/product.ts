@@ -36,7 +36,7 @@ export async function probeExecutable(
 }
 
 // A missing destination is not a fresh installation when an earlier service can still launch it.
-export const existingServiceEvidence = `[ -e "$HOME/.config/systemd/user/dojo.service" ] || [ -e "$HOME/Library/LaunchAgents/local.dojo.daemon.plist" ] || [ -e "$HOME/.dojo/daemon/installed" ] || [ -S "$HOME/.dojo/daemon/control.sock" ] || command -v dojo >/dev/null 2>&1 || exit 1`;
+export const existingServiceEvidence = `[ -e "$HOME/.config/systemd/user/dojo.service" ] || [ -e "$HOME/Library/LaunchAgents/local.dojo.daemon.plist" ] || [ -e "$HOME/.dojo/daemon/installed" ] || [ -S "$HOME/.dojo/daemon/control.sock" ]`;
 
 export async function installedEntry(context: Context): Promise<boolean> {
   try {

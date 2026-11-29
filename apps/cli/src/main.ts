@@ -2,6 +2,9 @@
 import { buildProgram } from './cli/program.ts';
 import { createContext } from './core/context.ts';
 
+// Set by the Homebrew and npm launchers. Commands started from here never inherit it.
+const packaged = process.env.DOJO_BOOTSTRAP === '1';
+delete process.env.DOJO_BOOTSTRAP;
 const context = createContext();
 const cancel = () => context.cancel();
 const interrupt = () => {
@@ -15,6 +18,7 @@ const interrupt = () => {
 process.on('SIGINT', interrupt);
 process.once('SIGTERM', cancel);
 try {
+  if (packaged) await (await import('./core/install.ts')).handOff(context, process.argv.slice(2));
   await buildProgram(context).parseAsync(process.argv);
 } catch (error) {
   context.stderr(`dojo: ${error instanceof Error ? error.message : String(error)}`);

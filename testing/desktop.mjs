@@ -154,7 +154,7 @@ try {
     [codexHome, agent, process.cwd()],
   );
   if (process.platform === 'linux') {
-    const native = resolve('dist/dojo-linux-x64');
+    const native = resolve(`dist/dojo-linux-${process.arch}`);
     const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
     const command =
       'exec env SHELL=' +

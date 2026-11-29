@@ -12,13 +12,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './context.ts';
-import { platformTarget } from './env.ts';
+import { platformTarget, platformTargets } from './env.ts';
 import { readJson, writeJson } from './files.ts';
 import { acquireLock } from './lock.ts';
 import { downloadReleaseAsset, findRelease } from './releases.ts';
 
 export const releaseVersionSchema = productVersion;
-const updateCheckIntervalMs = 2 * 60_000;
+// Unauthenticated GitHub API calls are limited per IP, so check at most hourly.
+const updateCheckIntervalMs = 60 * 60_000;
 const assetSchema = z.object({
   name: z.string(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -35,10 +36,15 @@ export const manifestSchema = z
     stage: z.enum(['prerelease', 'stable']),
     version: releaseVersionSchema,
     published_at: z.iso.datetime(),
-    assets: z.object({ 'darwin-arm64': assetSchema, 'linux-x64': assetSchema }),
+    assets: z.object({
+      'darwin-arm64': assetSchema,
+      'darwin-x64': assetSchema,
+      'linux-arm64': assetSchema,
+      'linux-x64': assetSchema,
+    }),
   })
   .superRefine((manifest, context) => {
-    for (const target of ['darwin-arm64', 'linux-x64'] as const) {
+    for (const target of platformTargets) {
       if (manifest.assets[target].name !== `dojo-${target}`) {
         context.addIssue({
           code: 'custom',
@@ -235,30 +241,27 @@ async function runUpdate(context: Context, options: UpdateOptions = {}): Promise
   }
   if (failure && options.force)
     throw new Error('Dojo could not update; the command can be retried with dojo update.');
-  if (result.updated && options.reexec !== false) {
-    const child = context.runner.start(
-      [context.paths.executable, ...(options.argv ?? process.argv.slice(2))],
-      {
-        stdio: 'inherit',
-        env: { ...context.env, DOJO_REEXEC: '1' },
-      },
-    );
-    const forward =
-      (signal: NodeJS.Signals): (() => void) =>
-      () => {
-        child.kill(signal);
-      };
-    const interrupt = forward('SIGINT');
-    const terminate = forward('SIGTERM');
-    process.on('SIGINT', interrupt);
-    process.on('SIGTERM', terminate);
-    const completed = await child.completion.finally(() => {
-      process.off('SIGINT', interrupt);
-      process.off('SIGTERM', terminate);
+  if (result.updated && options.reexec !== false)
+    await runInstalled(context, options.argv ?? process.argv.slice(2), {
+      ...context.env,
+      DOJO_REEXEC: '1',
     });
-    process.exit(completed.code);
-  }
   return result;
+}
+
+// Runs the installed executable with this command line and exits with its status.
+export async function runInstalled(
+  context: Context,
+  argv: readonly string[],
+  env = context.env,
+): Promise<never> {
+  // The terminal already delivers Ctrl-C to the child. SIGTERM cancels this context, which stops it.
+  context.interrupt = () => {};
+  const child = context.runner.start([context.paths.executable, ...argv], {
+    stdio: 'inherit',
+    env,
+  });
+  process.exit((await child.completion).code);
 }
 
 export async function checkForUpdate(

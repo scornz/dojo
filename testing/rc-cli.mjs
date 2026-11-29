@@ -17,9 +17,7 @@ import {
   copyFile,
 } from 'node:fs/promises';
 const exec = promisify(execFile);
-const binary = resolve(
-  process.argv[2] ?? 'dist/dojo-' + (process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64'),
-);
+const binary = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
 const root = await realpath(
   await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'dojo-rc-cli-')),
 );
