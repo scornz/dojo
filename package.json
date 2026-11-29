@@ -18,8 +18,8 @@
     "compile": "node scripts/compile.mjs",
     "release:prepare": "node scripts/release.mjs --prepare-only",
     "typecheck": "pnpm --filter @dojo/cli typecheck",
-    "format": "prettier --ignore-unknown --write apps npm scripts testing .github CONTRIBUTING.md package.json pnpm-workspace.yaml commitlint.config.mjs",
-    "format:check": "prettier --ignore-unknown --check apps npm scripts testing .github CONTRIBUTING.md package.json pnpm-workspace.yaml commitlint.config.mjs",
+    "format": "prettier --ignore-unknown --write apps npm scripts testing .github README.md AGENTS.md package.json pnpm-workspace.yaml commitlint.config.mjs",
+    "format:check": "prettier --ignore-unknown --check apps npm scripts testing .github README.md AGENTS.md package.json pnpm-workspace.yaml commitlint.config.mjs",
     "hooks:install": "git config --local core.hooksPath .githooks",
     "test:daemon": "node testing/daemon.mjs"
   },
