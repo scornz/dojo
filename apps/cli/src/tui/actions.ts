@@ -29,7 +29,6 @@ export type DashboardAction =
       host: string;
       fromDir?: string;
       expectedHost?: string;
-      replaceLegacy?: boolean;
       mode?: 'connect' | 'install' | 'start';
     }
   | { kind: 'remove-host'; host: string }
@@ -105,7 +104,6 @@ function command(action: DashboardAction): string[] {
               : []),
         ...(action.fromDir ? ['--from-dir', action.fromDir] : []),
         ...(action.expectedHost ? ['--expected-host', action.expectedHost] : []),
-        ...(action.replaceLegacy ? ['--replace-legacy'] : []),
       ];
     case 'remove-host':
       return ['host', 'remove', sshAlias(action.host)];

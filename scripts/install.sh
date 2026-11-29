@@ -1,24 +1,21 @@
 #!/bin/sh
 set -eu
 version='@VERSION@'
-repository="${DOJO_NEXT_RELEASE_REPOSITORY:-@REPOSITORY@}"
+repository="${DOJO_RELEASE_REPOSITORY:-@REPOSITORY@}"
 case "$version" in @*) echo 'Download install.sh from a published Dojo GitHub release.' >&2; exit 1 ;; esac
-[ "${DOJO_NEXT_INSTALL_VERSION:-$version}" = "$version" ] || { echo 'Download the installer from the requested version tag.' >&2; exit 1; }
+[ "${DOJO_INSTALL_VERSION:-$version}" = "$version" ] || { echo 'Download the installer from the requested version tag.' >&2; exit 1; }
 from_dir=''
-replace_legacy=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --from-dir) [ "$#" -ge 2 ] && [ -n "$2" ] || exit 2
       from_dir="$(CDPATH= cd -P -- "$2" && pwd)" || exit 1
       [ -f "$from_dir/manifest.json" ] || { echo 'The selected bundle has no manifest.json.' >&2; exit 1; }
       shift 2 ;;
-    --replace-legacy) replace_legacy=--replace-legacy; shift ;;
-    *) echo 'Usage: sh install.sh [--from-dir DIRECTORY] [--replace-legacy]' >&2; exit 2 ;;
+    *) echo 'Usage: sh install.sh [--from-dir DIRECTORY]' >&2; exit 2 ;;
   esac
 done
 if [ -z "$from_dir" ]; then
-  [ "$(printf '%s' "$repository" | tr '[:upper:]' '[:lower:]')" != kzn-code/dojo ] || { echo 'Select the independent Dojo release repository.' >&2; exit 1; }
-  printf '%s\n' "$repository" | LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$' || { echo 'DOJO_NEXT_RELEASE_REPOSITORY must be a GitHub owner/repository.' >&2; exit 1; }
+  printf '%s\n' "$repository" | LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$' || { echo 'DOJO_RELEASE_REPOSITORY must be a GitHub owner/repository.' >&2; exit 1; }
 fi
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) target='darwin-arm64'; digest='@DARWIN_SHA256@'; size='@DARWIN_SIZE@' ;;
@@ -62,11 +59,9 @@ if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$tmp" | cut -
 chmod 755 "$tmp"
 reported="$(DOJO_NO_UPDATE=1 bounded 15 "$tmp" version)" && [ "$reported" = "$version" ] || { echo 'Dojo launch verification failed.' >&2; exit 1; }
 identity="$(DOJO_NO_UPDATE=1 bounded 15 "$tmp" --json version)" || exit 1
-case "$identity" in '{"product":"dojo-next","version":"'"$version"'"'*) ;; *) echo 'The candidate does not identify this Dojo product.' >&2; exit 1 ;; esac
-set --
-if [ -n "$replace_legacy" ]; then set -- --replace-legacy; fi
+case "$identity" in '{"product":"dojo","version":"'"$version"'"'*) ;; *) echo 'The candidate does not identify this Dojo product.' >&2; exit 1 ;; esac
 if [ -n "$from_dir" ]; then
-  DOJO_NO_UPDATE=1 bounded 180 "$tmp" bootstrap-install --manifest "$from_dir/manifest.json" --remember-bundle "$@"
+  DOJO_NO_UPDATE=1 bounded 180 "$tmp" bootstrap-install --manifest "$from_dir/manifest.json" --remember-bundle
 else
-  bounded 180 "$tmp" bootstrap-install "$@"
+  bounded 180 "$tmp" bootstrap-install
 fi

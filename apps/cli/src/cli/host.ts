@@ -12,7 +12,6 @@ export function registerHost(program: Command, context: Context): void {
     .command('add <ssh-host>')
     .option('--from-dir <directory>', 'Install a verified local release bundle with no download')
     .addOption(new Option('--expected-host <observation>').hideHelp())
-    .option('--replace-legacy', 'Intentionally replace a recognized earlier Dojo installation')
     .option('--connect-only', 'Register a compatible running host without changing it')
     .option('--start', 'Start an existing compatible daemon and register the host')
     .option('--install', 'Install or update Dojo on the selected host and register it')
@@ -21,7 +20,6 @@ export function registerHost(program: Command, context: Context): void {
       async (
         name: string,
         options: {
-          replaceLegacy?: boolean;
           expectedHost?: string;
           fromDir?: string;
           connectOnly?: boolean;
@@ -49,7 +47,6 @@ export function registerHost(program: Command, context: Context): void {
                 ? 'install'
                 : 'auto',
           options.expectedHost,
-          options.replaceLegacy,
         );
         context.stdout(context.json ? JSON.stringify({ host: name }) : `Added ${name}.`);
       },

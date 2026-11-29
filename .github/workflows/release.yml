@@ -36,7 +36,7 @@ jobs:
       - name: Publish verified release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          DOJO_NEXT_RELEASE_REPOSITORY: ${{ github.repository }}
+          DOJO_RELEASE_REPOSITORY: ${{ github.repository }}
           DOJO_NO_UPDATE: '1'
         run: |
           export HOME="$GITHUB_WORKSPACE/.sandbox/home"

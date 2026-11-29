@@ -880,7 +880,6 @@ export class DashboardController {
         'Dojo could not verify this host’s executable or status. Check the installed program before retrying.';
       return;
     }
-    const replaceLegacy = result.state === 'legacy';
     const mode = replace
       ? 'install'
       : result.state === 'ready'
@@ -891,7 +890,7 @@ export class DashboardController {
     const label = {
       connect: 'Connect',
       start: 'Start and connect',
-      install: replaceLegacy ? 'Replace and connect' : 'Install and connect',
+      install: 'Install and connect',
     }[mode];
     const bundle = text('bundle', 'Local release folder', 'Choose extracted bundle');
     bundle.value = previousFolder ?? '';
@@ -914,9 +913,7 @@ export class DashboardController {
             ? installed + ' is installed. Start its daemon and add this alias.'
             : (result.state === 'missing'
                 ? 'Dojo will be installed and started on this host. '
-                : replaceLegacy
-                  ? installed + ' will be replaced. Active Dojo connections may disconnect. '
-                  : 'Installing may interrupt existing Dojo connections. ') + source,
+                : 'Installing may interrupt existing Dojo connections. ') + source,
       fields: mode === 'install' && (bundle.value || requireFolder) ? [bundle] : [],
       submit: label,
       confirm: mode !== 'connect',
@@ -942,7 +939,6 @@ export class DashboardController {
           fromDir,
           mode,
           expectedHost: hostObservation(result),
-          ...(replaceLegacy && { replaceLegacy }),
         });
       },
     };

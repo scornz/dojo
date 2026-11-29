@@ -36,7 +36,7 @@ const env = {
   DOJO_NO_UPDATE: '1',
   DOJO_HOST_FIXTURE: root,
   DOJO_HOST_NATIVE: native,
-  DOJO_NEXT_RELEASE_REPOSITORY: 'fixture/dojo',
+  DOJO_RELEASE_REPOSITORY: 'fixture/dojo',
 };
 const run = (...args) => exec(native, args, { env, timeout: 15000 });
 const json = async (...args) => JSON.parse((await run('--json', ...args)).stdout);
@@ -62,7 +62,7 @@ try {
   const artifact = Buffer.from(
     '#!/bin/sh\nset -eu\ncase "$*" in\n' +
       `  version) printf '%s\\n' '${version}' ;;\n` +
-      `  "--json version") echo '${JSON.stringify({ product: 'dojo-next', version })}' ;;\n` +
+      `  "--json version") echo '${JSON.stringify({ product: 'dojo', version })}' ;;\n` +
       '  bootstrap-install)\n' +
       '    [ ! -f "$HOME/pin" ] || exit 0\n' +
       '    cp "$0" "$HOME/.local/bin/dojo"\n' +
@@ -85,7 +85,7 @@ try {
     join(releases, 'manifest.json'),
     JSON.stringify({
       schema: 1,
-      product: 'dojo-next',
+      product: 'dojo',
       stage: 'stable',
       version,
       published_at: '2026-11-27T00:00:00Z',
@@ -100,7 +100,7 @@ try {
   for (const host of ['peer', 'missing']) await seedVersion(host, artifact);
   await seedVersion(
     'pinned',
-    `#!/bin/sh\nif [ "$*" = "--json version" ]; then echo '{"product":"dojo-next","version":"0.0.1"}'; else echo 0.0.1; fi\n`,
+    `#!/bin/sh\nif [ "$*" = "--json version" ]; then echo '{"product":"dojo","version":"0.0.1"}'; else echo 0.0.1; fi\n`,
   );
   await writeFile(join(peers, 'pinned', 'pin'), 'fixture');
 
@@ -134,7 +134,7 @@ try {
   const snapshot = (host, observation, percent, state) => ({
     schema: 1,
     host,
-    daemon: { pid: 23, version, product: 'dojo-next' },
+    daemon: { pid: 23, version, product: 'dojo' },
     updatedAt: observation,
     accounts: [
       {

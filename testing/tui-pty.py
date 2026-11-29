@@ -269,7 +269,7 @@ exit 255
     status = {
         "schema": 1,
         "host": "fixture",
-        "daemon": {"pid": os.getpid(), "product": "dojo-next", "version": json.loads((Path(__file__).resolve().parents[1] / "apps/cli/package.json").read_text())["version"]},
+        "daemon": {"pid": os.getpid(), "product": "dojo", "version": json.loads((Path(__file__).resolve().parents[1] / "apps/cli/package.json").read_text())["version"]},
         "accounts": accounts,
         "updatedAt": stamp(),
     }

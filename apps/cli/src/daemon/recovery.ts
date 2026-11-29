@@ -7,7 +7,6 @@ import { acquireLock } from '../core/lock.ts';
 import { readManagedFile, writeManagedFile } from './managed-files.ts';
 import { processIdentity, readIdentity, sameProcess, terminate } from './state.ts';
 
-const oldMarkers = ['# >>> dojo recovery >>>', '# <<< dojo recovery <<<'] as const;
 const markers = ['# >>> dojo daemon recovery >>>', '# <<< dojo daemon recovery <<<'] as const;
 
 function recoveryPaths(context: Context) {
@@ -76,7 +75,7 @@ async function readStartupHook(home: string, canonicalHome: string, name: string
   return { path: canonicalTarget, existing };
 }
 
-export async function planRecoveryHooks(context: Context, useShell: boolean, retireLegacy = false) {
+export async function planRecoveryHooks(context: Context) {
   const home = context.paths.home;
   const canonicalHome = await realpath(home);
   const launcher = recoveryPaths(context).launcher;
@@ -84,14 +83,12 @@ export async function planRecoveryHooks(context: Context, useShell: boolean, ret
   const edits = [];
   for (const name of ['.zshenv', '.profile', '.tmux.conf.local']) {
     const { path, existing } = await readStartupHook(home, canonicalHome, name);
-    if (!existing && !useShell) continue;
     const original = existing?.text ?? '';
-    const clean = retireLegacy ? replaceRecoveryHook(original, oldMarkers) : original;
     const commandWithGuard =
       name === '.tmux.conf.local'
         ? `run-shell -b ${shellQuote(command)}`
         : `if [ -x ${shellQuote(launcher)} ]; then ${command} || true; fi`;
-    const text = useShell ? replaceRecoveryHook(clean, markers, commandWithGuard) : clean;
+    const text = replaceRecoveryHook(original, markers, commandWithGuard);
     if (original !== text) edits.push({ path, text, mode: existing?.mode ?? 0o600 });
   }
   return edits;

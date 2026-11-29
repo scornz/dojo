@@ -33,7 +33,7 @@ const machine = (host, accounts, online = true) => ({
   status: {
     schema: 1,
     host,
-    daemon: online ? { pid: 42, version: '0.1.0', product: 'dojo-next' } : null,
+    daemon: online ? { pid: 42, version: '0.1.0', product: 'dojo' } : null,
     updatedAt: time(0),
     accounts,
   },

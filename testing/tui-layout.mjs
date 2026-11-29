@@ -3,7 +3,7 @@ import { pages } from '../apps/cli/src/tui/screen.ts';
 import { renderView } from '../apps/cli/src/tui/view.ts';
 
 const control = (id, label) => ({ id, label });
-const names = ['MacBook', 'coder.forest', 'coder.harbor'];
+const names = ['MacBook', 'cloud.forest', 'cloud.harbor'];
 const placement = names.map((name, i) => ({
   link: control('host:' + i, name),
   profile: control('profile:' + i, 'Manage profile'),
@@ -77,7 +77,7 @@ for (const size of [
 
   const host = {
     ...account,
-    title: 'coder.harbor',
+    title: 'cloud.harbor',
     links: {
       title: 'Accounts on this host',
       rows: [
@@ -106,7 +106,7 @@ for (const size of [
 
   const profile = {
     title: 'lab',
-    subtitle: 'Claude · coder.harbor',
+    subtitle: 'Claude · cloud.harbor',
     fields: [{ label: 'CLI sign-in', value: 'Signed in' }],
     actions: [control('projects', 'Remote Control projects')],
   };
