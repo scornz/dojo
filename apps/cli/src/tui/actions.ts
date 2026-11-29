@@ -22,6 +22,7 @@ export type DashboardAction =
       expectedProjects: string;
     }
   | { kind: 'restart-codex'; account: string; host?: string; expectedProcess: string }
+  | { kind: 'enable-rc'; account: string; host?: string }
   | { kind: 'add-account' | 'login'; tool: Tool; account: string; host?: string }
   | { kind: 'remove-account' | 'desktop' | 'terminal'; tool: Tool; account: string }
   | {
@@ -52,6 +53,8 @@ function command(action: DashboardAction): string[] {
   switch (action.kind) {
     case 'refresh-claude-usage':
       return ['usage', 'refresh', 'claude', action.account, '--background'];
+    case 'enable-rc':
+      return ['rc', 'enable', '--account', action.account, '--yes'];
     case 'set-rc-primary':
     case 'add-rc-project':
     case 'remove-rc-project': {
