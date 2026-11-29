@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { checkProfileRoot, ensureLaunchDirectory } from '../accounts/layout.ts';
 import { join } from 'node:path';
-import { accountEnv, type Account } from '../accounts/config.ts';
+import { z } from 'zod';
+import { accountEnv, accountPaths, type Account } from '../accounts/config.ts';
 import { readClaudeLogin } from '../accounts/identity.ts';
 import type { Context } from '../core/context.ts';
+import { readJson } from '../core/files.ts';
 import type { RunningProcess } from '../core/runner.ts';
+import { formatUsageTime } from './display.ts';
 import { claudeNativeReading, type UsageReading } from './reading.ts';
 
 export type NativeUsageState =
@@ -38,7 +41,7 @@ const noReport: NativeUsageResult = {
 // Retry minutes after each reply without numbers in a row.
 const retryMinutes = [5, 10, 20, 30];
 
-function reportedUsage(raw: unknown): UsageReading | NativeOutcome {
+function reportedUsage(raw: unknown, now?: Date): UsageReading | NativeOutcome {
   if (!raw || typeof raw !== 'object') return unavailable;
   if ('rate_limits_available' in raw && raw.rate_limits_available === false)
     return {
@@ -47,7 +50,35 @@ function reportedUsage(raw: unknown): UsageReading | NativeOutcome {
     };
   if (!('rate_limits' in raw || 'rate_limits_available' in raw || 'session' in raw))
     return unavailable;
-  return claudeNativeReading(raw) ?? noReport;
+  return claudeNativeReading(raw, now) ?? noReport;
+}
+
+const savedCopy = z.object({
+  oauthAccount: z.object({ accountUuid: z.string() }),
+  cachedUsageUtilization: z.object({
+    accountUuid: z.string(),
+    fetchedAtMs: z.number(),
+    utilization: z.record(z.string(), z.unknown()),
+  }),
+});
+
+// When Claude cannot reach its usage service, it answers with its saved copy of the numbers, up to
+// an hour old, and the reply does not say so. The copy in .claude.json records when it was fetched.
+async function savedCopyTime(context: Context, account: Account, reply: unknown) {
+  const home = account.name === 'main' ? context.paths.home : accountPaths(context, account).config;
+  const saved = savedCopy.safeParse(await readJson(join(home, '.claude.json')).catch(() => null));
+  const rates = (reply as { rate_limits?: Record<string, unknown> } | null)?.rate_limits;
+  if (!saved.success || !rates || !(rates.five_hour ?? rates.seven_day)) return;
+  const { oauthAccount, cachedUsageUtilization: copy } = saved.data;
+  const same = (key: string) =>
+    JSON.stringify(rates[key]) === JSON.stringify(copy.utilization[key]);
+  if (
+    copy.accountUuid === oauthAccount.accountUuid &&
+    copy.fetchedAtMs <= Date.now() &&
+    same('five_hour') &&
+    same('seven_day')
+  )
+    return new Date(copy.fetchedAtMs);
 }
 
 async function nativeReport(
@@ -79,6 +110,7 @@ async function nativeReport(
     return unavailable;
   const id = randomUUID();
   let result: UsageReading | NativeUsageResult | undefined,
+    reply: unknown,
     size = 0,
     child: RunningProcess,
     grace: ReturnType<typeof setTimeout> | undefined;
@@ -117,7 +149,7 @@ async function nativeReport(
         }
         if (event?.type !== 'control_response' || event.response?.request_id !== id) return;
         const raw = event.response.response;
-        if (event.response.subtype === 'success') result = reportedUsage(raw);
+        if (event.response.subtype === 'success') result = reportedUsage((reply = raw));
         else
           result =
             typeof event.response.error === 'string' &&
@@ -146,7 +178,8 @@ async function nativeReport(
   if ('state' in result && result.state !== 'unreported') return result;
   await checkProfileRoot(context, account, { owned: true });
   if ((await readClaudeLogin(context, account, dir)).email !== expected) return unavailable;
-  return result;
+  const savedAt = 'state' in result ? undefined : await savedCopyTime(context, account, reply);
+  return savedAt ? reportedUsage(reply, savedAt) : result;
 }
 
 export class ClaudeUsageMonitor {
@@ -215,7 +248,15 @@ export class ClaudeUsageMonitor {
                   report.reportedMeterCount === 0 &&
                   !report.personalUsageCredits
                 ? { state: 'empty', message: 'Claude reported no quota windows.' }
-                : { state: 'updated', message: 'Claude usage refreshed.' };
+                : {
+                    state: 'updated',
+                    message:
+                      Date.now() - Date.parse(report.observedAt) > 60_000
+                        ? 'Claude returned its saved usage from ' +
+                          formatUsageTime(report.observedAt) +
+                          '.'
+                        : 'Claude usage refreshed.',
+                  };
           } finally {
             signal.removeEventListener('abort', abort);
           }
