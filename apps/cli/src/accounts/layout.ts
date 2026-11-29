@@ -1,6 +1,7 @@
-import { lstat, mkdir, readlink, rm, symlink } from 'node:fs/promises';
+import { lstat, mkdir, readlink, rename, rm, symlink } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Context } from '../core/context.ts';
+import { readJson } from '../core/files.ts';
 import { accountNameSchema, accountPaths, type Account } from './config.ts';
 
 const claudeFiles = [
@@ -10,9 +11,10 @@ const claudeFiles = [
   'agents',
   'commands',
   'projects',
+  'plugins',
   'history.jsonl',
 ];
-const directoryNames = new Set(['skills', 'agents', 'commands', 'projects']);
+const directoryNames = new Set(['skills', 'agents', 'commands', 'projects', 'plugins']);
 
 type DirectoryOptions = { create?: boolean; owned?: boolean };
 
@@ -66,13 +68,32 @@ export async function prepareDesktopDirectory(context: Context, account: Account
   return desktop;
 }
 
+// Accounts once kept their own plugins folder. One that holds no plugins or marketplaces the
+// default profile lacks is set aside so the account can share plugins. Any other is kept.
+async function ownPlugins(home: string, config: string): Promise<boolean> {
+  const own = join(config, 'plugins');
+  const info = await lstat(own).catch(() => undefined);
+  if (!info || info.isSymbolicLink()) return false;
+  const read = async (folder: string, file: string) =>
+    ((await readJson(join(folder, file))) ?? {}) as Record<string, object | undefined>;
+  const installed = Object.keys((await read(own, 'installed_plugins.json')).plugins ?? {});
+  const shared = Object.keys(await read(join(home, 'plugins'), 'known_marketplaces.json'));
+  const marketplaces = Object.keys(await read(own, 'known_marketplaces.json'));
+  if (!info.isDirectory() || installed.length || marketplaces.some((m) => !shared.includes(m)))
+    return true;
+  await rename(own, own + '.old-' + Date.now());
+  return false;
+}
+
 export async function prepareProfile(context: Context, account: Account): Promise<void> {
   if (account.name === 'main') return;
   await checkProfileRoot(context, account, { create: true });
   const home = accountPaths(context, { tool: account.tool, name: 'main' }).config;
   const config = accountPaths(context, account).config;
   await mkdir(home, { recursive: true, mode: 0o700 });
+  const keepPlugins = account.tool === 'claude' && (await ownPlugins(home, config));
   for (const item of account.tool === 'claude' ? claudeFiles : ['config.toml']) {
+    if (item === 'plugins' && keepPlugins) continue;
     const source = join(home, item),
       destination = join(config, item);
     if (directoryNames.has(item)) await mkdir(source, { recursive: true, mode: 0o700 });

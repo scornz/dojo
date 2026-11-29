@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
 import { adoptMain, editConfig, readConfig } from '../accounts/config.ts';
+import { prepareProfile, profileExists } from '../accounts/layout.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonStatus, ensureDaemon, stopDaemon } from './control.ts';
@@ -314,7 +315,11 @@ export async function prepareInstalledAccounts(
   newExecutable = true,
 ): Promise<void> {
   const firstInstall = newExecutable && !(await readManagedFile(installedMarker(context)));
-  await adoptMain(context, firstInstall);
+  const { accounts } = await adoptMain(context, firstInstall);
+  // Accounts added by an older dojo also share what it shares now, such as plugins.
+  for (const account of accounts)
+    if (account.name !== 'main' && (await profileExists(context, account)))
+      await prepareProfile(context, account).catch(() => {});
 }
 
 export async function installDaemon(
