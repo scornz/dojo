@@ -122,6 +122,34 @@ try {
   console.log(
     'PASS cold Claude usage retries without prompts, waits for a measured window, and keeps its previous observation if the provider omits data',
   );
+  // Claude answers with its saved copy when it cannot reach its usage service.
+  const fetchedAtMs = realClock() - 40 * 60_000;
+  const window = { utilization: 12, resets_at: new Date(realClock() + 86400000).toISOString() };
+  const copy = (utilization, accountUuid = 'fixture-uuid') => ({
+    oauthAccount: { accountUuid: 'fixture-uuid' },
+    cachedUsageUtilization: { accountUuid, fetchedAtMs, utilization },
+  });
+  const state = join(root, '.claude.json');
+  await writeFile(state, JSON.stringify(copy({ five_hour: null, seven_day: window })));
+  const before = await readFile(state, 'utf8');
+  await writeFile(answer, JSON.stringify({ rate_limits: { five_hour: null, seven_day: window } }));
+  clock += 30000;
+  const saved = await poll(true);
+  assert.equal(saved.state, 'updated');
+  assert.match(saved.message, /^Claude returned its saved usage from /);
+  assert.equal(observed.observedAt, new Date(fetchedAtMs).toISOString());
+  assert.equal(observed.sevenDay.percent, 12);
+  assert.equal(await readFile(state, 'utf8'), before);
+  for (const other of [
+    copy({ five_hour: null, seven_day: { ...window, utilization: 11 } }),
+    copy({ five_hour: null, seven_day: window }, 'another-login'),
+  ]) {
+    await writeFile(state, JSON.stringify(other));
+    clock += 30000;
+    assert.equal((await poll(true)).state, 'updated');
+    assert.ok(Date.parse(observed.observedAt) > realClock() - 60_000);
+  }
+  console.log('PASS a reply from Claude’s saved copy keeps the copy’s time');
 } finally {
   Date.now = realClock;
   await rm(root, { recursive: true, force: true });
