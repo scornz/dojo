@@ -32,7 +32,7 @@ export type DashboardAction =
       expectedHost?: string;
       mode?: 'connect' | 'install' | 'start';
     }
-  | { kind: 'remove-host'; host: string }
+  | { kind: 'remove-host' | 'connect-host'; host: string }
   | { kind: 'start-daemon' }
   | { kind: 'refresh-claude-usage'; account: string }
   | {
@@ -44,7 +44,7 @@ export type DashboardAction =
     };
 
 export function interactiveAction(action: DashboardAction): boolean {
-  return action.kind === 'terminal';
+  return action.kind === 'terminal' || action.kind === 'connect-host';
 }
 
 function command(action: DashboardAction): string[] {
@@ -110,6 +110,8 @@ function command(action: DashboardAction): string[] {
       ];
     case 'remove-host':
       return ['host', 'remove', sshAlias(action.host)];
+    case 'connect-host':
+      return ['host', 'connect', sshAlias(action.host)];
     case 'add-account':
     case 'login':
     case 'remove-account':
@@ -160,7 +162,7 @@ export async function runDashboardAction(
   const args = command(action);
   const interactive = interactiveAction(action);
   const remote =
-    'host' in action && action.kind !== 'add-host' && action.kind !== 'remove-host'
+    'host' in action && !['add-host', 'remove-host', 'connect-host'].includes(action.kind)
       ? action.host
       : undefined;
   const launcher = [process.execPath];
@@ -203,13 +205,16 @@ export async function runDashboardAction(
         })
       : await runRegisteredOnHost(context, remote, args, interactive);
   if (result.code !== 0) {
-    const message = interactive
-      ? ''
-      : result.stderr
-          .trim()
-          .split('\n')
-          .at(-1)
-          ?.replace(/^dojo: /, '');
+    const message =
+      action.kind === 'connect-host'
+        ? `SSH could not connect to ${action.host}.`
+        : interactive
+          ? ''
+          : result.stderr
+              .trim()
+              .split('\n')
+              .at(-1)
+              ?.replace(/^dojo: /, '');
     if (
       action.kind === 'set-rc-primary' ||
       action.kind === 'add-rc-project' ||

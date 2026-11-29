@@ -241,6 +241,7 @@ case "$*" in
   *" -- ready-pilot "*"_pair-display"*"phone"*) cat "$HOME/fake-pair.json"; exit 0;;
   *" -- ready-pilot "*"--json status"*) cat "$HOME/ready-pilot.json"; exit 0;;
   *" -- ready-pilot "*"session list"*) echo '{"host":"ready-pilot","live":[],"recent":[]}'; exit 0;;
+  *" -- fixture-a true") touch "$HOME/reconnect-tried";;
 esac
 exit 255
 """)
@@ -411,10 +412,10 @@ def run(binary):
             term.send(b"p")
             term.wait_text("Problems")
             term.wait_text("fixture-a")
-            term.wait_text("Daemon status unavailable")
+            term.wait_text("Unreachable. Check that ssh fixture-a works.")
             assert term.label("[Esc] Back")
             term.send(b"\x1b")
-            term.until(lambda: not term.label("Daemon status unavailable"), "Problems did not close")
+            term.until(lambda: not term.label("Unreachable. Check"), "Problems did not close")
             assert ENTER in term.raw and b"\x1b[?1006h" in term.raw
             term.settle()
             assert not term.redraws(0.25), "Idle screen repainted"
@@ -582,6 +583,10 @@ def run(binary):
                 lambda: not term.label("Earlier"),
                 "Inspector failed to scroll back to its beginning",
             )
+            term.click("fixture-a", roster=True)
+            term.click("Reconnect")
+            term.wait_text("SSH could not connect to fixture-a.")
+            assert (home / "reconnect-tried").exists()
             term.click("Add host")
             term.wait_text("SSH host alias")
             term.send(b"quick-split")

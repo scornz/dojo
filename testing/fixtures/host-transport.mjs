@@ -30,6 +30,8 @@ if (tool === 'gh') {
     copyFileSync(join(releases, name), join(args[args.indexOf('--dir') + 1], name));
   }
 } else if (tool === 'ssh') {
+  // No shared connection is open to stop.
+  if (args.includes('-O')) process.exit(255);
   const boundary = args.indexOf('--');
   assert.ok(boundary >= 0 && args.length === boundary + 3);
   const [host, command] = args.slice(boundary + 1);
