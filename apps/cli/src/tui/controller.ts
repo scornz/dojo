@@ -1875,6 +1875,7 @@ export class DashboardController {
                 describeSettings(project.settings),
                 observed && project.message,
                 observed && project.pending && pendingNotice,
+                observed && project.warning,
               ]
                 .filter(Boolean)
                 .join(' · '),

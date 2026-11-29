@@ -28,6 +28,7 @@ export type ProjectStatus = ProjectFolder & {
   message?: string;
   // The running server was started with other settings. They apply at its next start.
   pending?: true;
+  warning?: string;
 };
 const projectMessages = {
   input: 'Use an existing project directory on the selected machine.',

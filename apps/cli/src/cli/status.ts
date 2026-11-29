@@ -95,6 +95,7 @@ export function formatStatus(status: DaemonStatus): string[] {
         lines.push('! ' + a.name + ' is signed out. Run dojo login ' + tool + ' ' + a.name + '.');
       else if (a.warning) lines.push('! ' + a.warning);
       appendDiagnostics(lines, a.name, a);
+      for (const p of a.rcProjects ?? []) if (p.warning) lines.push('! ' + p.warning);
       const hint = usageHint(
         a,
         Boolean(status.daemon),
@@ -187,6 +188,8 @@ function formatAllStatus(status: CombinedStatus): string[] {
         account,
         index === 0 ? undefined : host.host,
       );
+      for (const p of account.rcProjects ?? [])
+        if (p.warning) lines.push('! ' + host.host + ' · ' + p.warning);
     }
   }
   if (!status.accounts.length) lines.push('No accounts on the available machines.');
