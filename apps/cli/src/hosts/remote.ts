@@ -436,7 +436,7 @@ export async function removeHost(context: Context, value: string): Promise<void>
 export async function runOnHost(
   context: Context,
   value: string,
-  argv: readonly ['add' | 'login' | 'session', ...string[]],
+  argv: readonly ['add' | 'login' | 'session' | 'exec', ...string[]],
 ): Promise<number> {
   const host = sshAlias(value);
   if (!(await readConfig(context)).hosts.includes(host)) await addHost(context, host);

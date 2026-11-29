@@ -412,6 +412,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/manual-daemon.mjs', native]],
   [process.execPath, ['testing/rc-settings.mjs', native]],
   [process.execPath, ['testing/rc-resume.mjs', native]],
+  [process.execPath, ['testing/exec.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/remote-sign-in.mjs', native]],
   [process.execPath, ['testing/tui-theme.mjs']],
