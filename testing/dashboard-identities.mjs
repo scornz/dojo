@@ -122,27 +122,20 @@ const localProfile = profileItem(claude.entity.entries[0]);
 assert.equal(localProfile.detail.title, 'main · Default profile');
 assert.ok(localProfile.detail.fields.some((m) => m.label.includes('USD')));
 assert.equal(codex.row.subtitle, 'Signed in on 2 hosts');
-assert.deepEqual(codex.row.metrics, []);
-assert.match(codex.detail.fields[0].value, /workspace usage/i);
+const field = (item, label) => item.detail.fields.find((m) => m.label === label)?.value;
 assert.deepEqual(
-  codex.entity.entries.map(
-    (p) => profileItem(p).detail.fields.find((m) => m.label === 'Workspace credits').value,
-  ),
+  codex.row.metrics.map((m) => [m.label, m.value]),
+  [['7d used', '85%']],
+);
+assert.equal(codex.row.badge, undefined);
+assert.equal(field(codex, 'Workspace'), 'Second workspace');
+assert.equal(field(codex, 'Workspace credits'), '5 credits');
+assert.match(field(codex, 'Usage reading'), /peer-one \/ studio/);
+assert.deepEqual(
+  codex.entity.entries.map((p) => field(profileItem(p), 'Workspace credits')),
   ['70 credits', '5 credits'],
 );
-const sameDisplayName = {
-  ...data,
-  hosts: [
-    data.hosts[0],
-    machine('peer-one', [
-      { ...codexB, usage: { ...codexB.usage, workspaceName: 'First workspace' } },
-    ]),
-  ],
-};
-const sameName = overview(sameDisplayName).find((r) => r.row.tool === 'codex');
-assert.deepEqual(sameName.row.metrics, []);
-assert.equal(sameName.row.badge, 'Usage by profile');
-assert.ok(!sameName.detail.fields.some((f) => f.label === 'Workspace credits'));
+console.log('PASS the dashboard shows Codex usage per account from the freshest host');
 const oneObservation = {
   ...data,
   hosts: [data.hosts[0], machine('peer-one', [{ ...codexB, usage: undefined }])],
@@ -157,14 +150,17 @@ assert.match(
   picked.detail.fields.find((m) => m.label === 'Usage reading').value,
   /laptop · local \/ main/,
 );
-const missingWorkspace = {
+const stale = overview({
   ...data,
-  hosts: [
-    data.hosts[0],
-    machine('peer-one', [{ ...codexB, usage: { ...codexB.usage, workspaceName: undefined } }]),
-  ],
-};
-assert.deepEqual(overview(missingWorkspace).find((r) => r.row.tool === 'codex').row.metrics, []);
+  hosts: [machine('laptop', [{ ...claudeA, usage: usage('claude-status-line', 20, 1) }])],
+})[0];
+assert.deepEqual(
+  stale.row.metrics.map((m) => [m.value, m.tone]),
+  [['1%', 'muted']],
+);
+assert.match(field(stale, 'Usage reading'), /\(old\)/);
+assert.doesNotMatch(field(claude, 'Usage reading'), /\(old\)/);
+console.log('PASS readings older than 15 minutes look old in the dashboard');
 const slots = placements(machines(data));
 assert.ok(slots.some((p) => p.account.name === 'unused'));
 assert.equal(slots.filter((p) => verifiedIdentity(p)).length, 5);
@@ -195,7 +191,7 @@ assert.equal(overview(unavailableOnly).length, 0);
 assert.equal(accountItems(unavailableOnly, null, 'hosts', new Map()).length, 3);
 assert.equal(placements(machines(unavailableOnly)).length, 2);
 console.log(
-  'PASS dashboard groups verified provider identities across host aliases and keeps workspace readings and unsigned profiles scoped',
+  'PASS dashboard groups verified provider identities across host aliases and keeps unsigned profiles scoped',
 );
 
 const notInstalled = 'Codex is not installed for this Mac user. Install it, then refresh.';
