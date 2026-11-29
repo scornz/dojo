@@ -1,4 +1,4 @@
-import { infoArt } from './brand.ts';
+import { infoArt, logo } from './brand.ts';
 import { formatPercent } from '../usage/display.ts';
 import type {
   Control,
@@ -6,6 +6,7 @@ import type {
   DetailLink,
   DashboardPanel,
   Frame,
+  Guide,
   Metric,
   Modal,
   ScreenModel,
@@ -427,6 +428,8 @@ function rows(d: Drawing, area: Area, compact: boolean): Frame['list'] {
   } else if (start > 0 || start + count < m.rows.length) {
     const label = ' ' + (start + 1) + '–' + (start + count) + ' of ' + m.rows.length + ' ';
     c.text(area.x + 2, area.y + area.h - 1, inner, label, paint(p.muted, p.surface), true);
+  } else if (m.hint && y + 1 < area.y + area.h - 1) {
+    c.text(area.x + 2, y + 1, inner, m.hint, paint(p.muted, p.surface));
   }
   return { start, count };
 }
@@ -764,18 +767,123 @@ function brandedArt(d: Drawing, lines: readonly string[], x: number, y: number):
     }
 }
 
+function logoRow(d: Drawing, frame: number, row: number, x: number, y: number, w: number): void {
+  const { canvas: c, palette: p } = d;
+  const both = logo.width * 2 + logo.gap;
+  const scene = w >= both;
+  const start = x + Math.floor((w - (scene ? both : logo.width)) / 2);
+  c.text(start, y, logo.width, logo.wordmark[row], paint(p.text, p.surface, true));
+  const line = scene ? logo.scene(frame)[row] : undefined;
+  for (const [column, glyph] of [...(line ?? '')].entries()) {
+    if (glyph === ' ') continue;
+    const badge = /[cx]/i.test(glyph);
+    const tint = !badge ? p.border : /c/i.test(glyph) ? p.claude : p.codex;
+    const shown = !badge ? glyph : glyph === glyph.toLowerCase() ? '•' : '●';
+    c.text(start + both - logo.width + column, y, 1, shown, paint(tint, p.surface, badge));
+  }
+}
+
+function guide(d: Drawing, title: string, data: Guide, area: Area): void {
+  const { canvas: c, palette: p } = d;
+  const inner = area.w - 6;
+  const x = area.x + 3;
+  panel(d, area);
+  const step = ' ' + (data.step + 1) + ' of ' + data.total + ' ';
+  const titleWidth = inner - columns(step) - 1;
+  c.text(x, area.y, titleWidth, ' ' + title + ' ', paint(p.accent, p.surface, true));
+  c.text(x, area.y, inner, step, paint(p.muted, p.surface), true);
+
+  // Back stays left and Next stays right on every step, so neither moves under the pointer.
+  const width = (control: Control) => Math.min(buttonWidth(control), inner);
+  const nav = area.y + area.h - 2;
+  const [back, next] = [width(data.back), width(data.next)];
+  const action = data.action && width(data.action);
+  const shared = !action || back + action + next + 2 <= inner;
+  button(d, data.back, x, nav, Math.min(back, inner - next - 1));
+  button(d, data.next, x + inner - next, nav, next);
+  if (data.action && action)
+    button(
+      d,
+      data.action,
+      shared ? x + inner - next - action - 1 : x,
+      nav - Number(!shared),
+      action,
+    );
+  const bottom = nav - Number(!shared);
+
+  type Block = { lines: ((y: number) => void)[] };
+  const paragraph = (value: string, color: string): Block => ({
+    lines: wrap(value, inner).map(
+      (line) => (y) => c.text(x, y, inner, line, paint(color, p.surface)),
+    ),
+  });
+  const labels = Math.min(12, Math.max(0, ...data.rows.map((row) => columns(row.label))));
+  const cell = (row: Metric, cx: number, w: number, y: number, value = row.value, label = true) => {
+    if (label) c.text(cx, y, labels, row.label, paint(p.subtle, p.surface, true));
+    c.text(cx + labels + 2, y, w - labels - 2, value, paint(tone(p, row.tone), p.surface));
+  };
+  const half = Math.floor((inner - 4) / 2);
+  const pairs = data.columns && data.rows.every((row) => labels + 2 + columns(row.value) <= half);
+  const depth = Math.ceil(data.rows.length / 2);
+  const rows: Block = {
+    lines: pairs
+      ? data.rows.slice(0, depth).map((row, index) => (y) => {
+          cell(row, x, half, y);
+          const right = data.rows[index + depth];
+          if (right) cell(right, x + half + 4, half, y);
+        })
+      : data.rows.flatMap((row) =>
+          wrap(row.value, inner - labels - 2).map(
+            (value, index) => (y: number) => cell(row, x, inner, y, value, !index),
+          ),
+        ),
+  };
+  const frame = data.logo;
+  const art: Block = {
+    lines:
+      frame !== undefined && inner >= logo.width
+        ? logo.wordmark.map((_, row) => (y: number) => logoRow(d, frame, row, x, y, inner))
+        : [],
+  };
+  const note = paragraph(data.note ?? '', p.muted);
+  let blocks = [art, paragraph(data.intro, p.text), rows, note].filter(
+    (block) => block.lines.length,
+  );
+  const drop = (block: Block) => {
+    blocks = blocks.filter((item) => item !== block);
+  };
+  // Small terminals lose the logo, then spacing, then the closing note, then clip from the end.
+  const room = bottom - area.y - 1;
+  const lines = () => blocks.reduce((sum, block) => sum + block.lines.length, 0);
+  if (lines() + blocks.length + 1 > room) drop(art);
+  if (lines() > room) drop(note);
+  const spare = room - lines();
+  const padded = spare >= blocks.length + 1;
+  let gaps = padded ? blocks.length - 1 : spare;
+  let y = area.y + 1 + Number(padded);
+  for (const [index, block] of blocks.entries()) {
+    if (index && gaps-- > 0) y++;
+    for (const draw of block.lines) if (y < bottom) draw(y++);
+  }
+  if (spare < 0) {
+    const label = ' Enlarge to see all ';
+    c.text(x, area.y + area.h - 1, inner, label, paint(p.muted, p.surface), true);
+  }
+}
+
 function drawer(d: Drawing, data: DashboardPanel): void {
   const { canvas: c, palette: p } = d;
   d.targets.length = 0;
   d.inspector = undefined;
   d.roster = undefined;
   c.fill(0, 2, c.width, c.height - 4, paint(p.text, p.canvas));
-  const w = Math.min(c.width - 4, data.kind === 'problems' || data.kind === 'projects' ? 90 : 84);
+  const wide = data.kind === 'problems' || data.kind === 'projects';
+  const w = Math.min(c.width - 4, data.guide ? 76 : wide ? 90 : 84);
   const qr = data.code?.qr === true;
   if (qr) c.fill(0, 1, c.width, 1, paint(p.text, p.canvas));
   const branded = data.kind === 'info' || data.kind === 'welcome';
   const available = c.height - (qr ? 4 : 6);
-  const h = branded ? Math.min(available, 19) : available;
+  const h = branded ? Math.min(available, data.guide ? 18 : 19) : available;
   const area = {
     x: Math.floor((c.width - w) / 2),
     y: qr ? 1 : branded ? Math.max(2, Math.floor((c.height - 2 - h) / 2)) : 2,
@@ -784,6 +892,10 @@ function drawer(d: Drawing, data: DashboardPanel): void {
   };
   if (data.kind === 'problems' || data.kind === 'projects') {
     detail(d, data, area, true, true);
+    return;
+  }
+  if (data.guide) {
+    guide(d, data.title, data.guide, area);
     return;
   }
   if (data.kind === 'info') {
@@ -830,20 +942,6 @@ function drawer(d: Drawing, data: DashboardPanel): void {
   }
 
   if (data.subtitle) c.text(x, y++, inner, data.subtitle, paint(p.muted, p.surface));
-  if (data.kind === 'welcome' && inner >= 38 && actionY - y >= 8) {
-    const wordmark = [
-      '█████    ████      ███   ████ ',
-      '██  ██  ██  ██      ██  ██  ██',
-      '██  ██  ██  ██      ██  ██  ██',
-      '██  ██  ██  ██  ██  ██  ██  ██',
-      '█████    ████    ████    ████ ',
-    ];
-    const start = area.x + Math.floor((area.w - wordmark[0].length) / 2);
-    y++;
-    for (const [line, text] of wordmark.slice(0, data.welcomeStep).entries())
-      c.text(start, y + line, text.length, text, paint(p.accent, p.surface, true));
-    y += wordmark.length + 2;
-  }
   if (data.description)
     for (const line of wrap(data.description, inner).slice(0, Math.max(0, actionY - y)))
       c.text(x, y++, inner, line, paint(p.text, p.surface));
@@ -875,7 +973,9 @@ function footer(d: Drawing, compactDetail: boolean): void {
   const hints = m.panel
     ? m.panel.kind === 'problems' || m.panel.kind === 'projects'
       ? '[↑/↓] Scroll   [Tab] Focus   [Enter] Open   [Esc] Back'
-      : '[Tab] Focus   [Enter] Select   [Esc] Back'
+      : m.panel.guide
+        ? '[←/→] Back / Next   [Esc] Close   [Tab] Focus   [Enter] Select'
+        : '[Tab] Focus   [Enter] Select   [Esc] Back'
     : m.modal?.options?.length
       ? m.modal.themePreview
         ? '[↑/↓] Preview   [Enter] Save   [Esc] Back'
@@ -914,7 +1014,7 @@ function footer(d: Drawing, compactDetail: boolean): void {
     );
   }
   if (!signIn) {
-    const status = !m.panel || m.panel.kind === 'projects' ? m.notice : undefined;
+    const status = !m.panel || m.panel.kind === 'projects' || m.panel.guide ? m.notice : undefined;
     if (status)
       c.text(2, y - 1, c.width - 4, status.text, paint(tone(p, status.tone), p.canvas), true);
     if (m.progress && m.activity !== undefined) {

@@ -60,11 +60,23 @@ export interface Modal {
   actions: Control[];
   error?: string;
 }
+export interface Guide {
+  step: number;
+  total: number;
+  logo?: number;
+  intro: string;
+  rows: Metric[];
+  columns?: boolean;
+  action?: Control;
+  note?: string;
+  back: Control;
+  next: Control;
+}
 export interface DashboardPanel extends Detail {
   kind: 'problems' | 'info' | 'welcome' | 'pairing' | 'projects';
   description?: string;
   art?: readonly string[];
-  welcomeStep?: number;
+  guide?: Guide;
   code?: { display: string; expiresAt: number; qr?: boolean };
 }
 export interface ScreenModel {
@@ -89,6 +101,7 @@ export interface ScreenModel {
   selected?: string;
   detail?: Detail;
   empty: string;
+  hint?: string;
   modal?: Modal;
   focus?: string;
   hover?: string;

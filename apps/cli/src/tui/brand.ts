@@ -1699,3 +1699,33 @@ export const infoArt = {
   loop,
   still: loop[0],
 } as const;
+
+// The Get started logo: a lowercase wordmark beside two machines that share Claude (C) and
+// Codex (X) badges. A lowercase letter marks a badge on its way to the second machine.
+const sceneHold = 3;
+const sceneLink = 7;
+function scene(frame: number): readonly string[] {
+  const middle = [...('│ C X │' + '─'.repeat(sceneLink) + '│     │')];
+  const send = (badge: string, delay: number, slot: number) => {
+    const step = frame - sceneHold - delay;
+    if (step >= sceneLink) middle[slot] = badge;
+    else if (step >= 0) middle[7 + step] = badge.toLowerCase();
+  };
+  send('C', 0, 16);
+  send('X', 3, 18);
+  return ['┌─────┐       ┌─────┐', middle.join(''), '└─────┘       └─────┘'];
+}
+
+export const logo = {
+  wordmark: [
+    '    █         ▀      ',
+    '▄▀▀▀█ ▄▀▀▀▄   █ ▄▀▀▀▄',
+    '▀▄▄▄█ ▀▄▄▄▀   █ ▀▄▄▄▀',
+    '            ▄▄▀      ',
+  ],
+  width: 21,
+  gap: 4,
+  intervalMs: 60,
+  frames: sceneHold + 3 + sceneLink + 1,
+  scene,
+} as const;
