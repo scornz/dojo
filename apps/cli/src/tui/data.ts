@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { accountNameSchema, readConfig, toolSchema, type Tool } from '../accounts/config.ts';
+import {
+  accountNameSchema,
+  projectSettingsSchema,
+  readConfig,
+  toolSchema,
+  type Tool,
+} from '../accounts/config.ts';
 import type { Context } from '../core/context.ts';
 import { readLocalSessions } from '../sessions/read.ts';
 import { remoteSessions, sshAlias } from '../hosts/remote.ts';
@@ -21,6 +27,8 @@ const projectRows = z.array(
     state: z.enum(['running', 'stopped', 'starting', 'unavailable']),
     pid: z.number().int().positive().optional(),
     message: z.string().optional(),
+    settings: projectSettingsSchema.optional(),
+    pending: z.literal(true).optional(),
   }),
 );
 

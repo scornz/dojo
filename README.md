@@ -66,7 +66,13 @@ dojo open work terminal                     # open a shell signed in as work
 dojo host add devbox                        # add a machine by its SSH alias
 dojo rc enable --account work               # turn on Remote Control for work
 dojo rc add ~/code/web --account work       # serve a folder through Remote Control
+dojo rc set ~/code/web --account work --spawn worktree  # start each new session in a git worktree
 ```
+
+`dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
+`session`), `--name` for the server's sessions and `--capacity` for the most sessions at once. A
+running server keeps its settings until it restarts, and `dojo rc list` shows the new ones as
+pending.
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.

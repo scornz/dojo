@@ -58,7 +58,7 @@ export async function startClaude(
   context: Context,
   account: Account,
   hostFolder: string,
-  prefix: string,
+  args: string[],
   log: string,
   onExit: (code: number) => void,
 ): Promise<ProcessIdentity> {
@@ -78,18 +78,12 @@ export async function startClaude(
   else if (!(await isClaudeProjectTrusted(context, account, cwd)))
     throw new Error('This folder needs explicit Claude project trust.');
   await rm(log, { force: true });
-  const child = context.runner.start(
-    [
-      'claude',
-      'remote-control',
-      '--spawn',
-      'same-dir',
-      '--remote-control-session-name-prefix',
-      prefix,
-      ...(prefix === account.name ? [] : ['--name', prefix]),
-    ],
-    { env: accountEnv(context, account), cwd, logFile: log, detached: true },
-  );
+  const child = context.runner.start(['claude', 'remote-control', ...args], {
+    env: accountEnv(context, account),
+    cwd,
+    logFile: log,
+    detached: true,
+  });
   void child.completion.then((result) => onExit(result.code)).catch(() => {});
   try {
     if (!child.pid) await child.completion;
