@@ -23,10 +23,10 @@ function run(args) {
   return 0;
 }
 
+// Sets the exit code rather than exiting, so output to a pipe is not cut off on macOS.
 const args = process.argv.slice(2);
-if (args[0] !== '-i') process.exit(run(args));
-// Interactive mode reads one command per line, with quoted values.
-let code = 0;
-for (const line of readFileSync(0, 'utf8').split('\n').filter(Boolean))
-  code ||= run([...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]));
-process.exit(code);
+if (args[0] !== '-i') process.exitCode = run(args);
+else
+  // Interactive mode reads one command per line, with quoted values.
+  for (const line of readFileSync(0, 'utf8').split('\n').filter(Boolean))
+    process.exitCode ||= run([...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]));
