@@ -379,3 +379,22 @@ export async function installDaemon(
     await release();
   }
 }
+
+// Stops the daemon and its account servers, then removes the service and the shell recovery hooks.
+// A daemon you run yourself must stop first, or your restart loop would start it again.
+export async function uninstallDaemon(context: Context): Promise<void> {
+  if (
+    (await daemonMode(context)) === 'manual' &&
+    (await readIdentity(context, daemonPaths(context).pid))
+  )
+    throw new Error(
+      'Stop the daemon you started with dojo daemon run, then run dojo uninstall again.',
+    );
+  const release = await serviceLock(context);
+  try {
+    await removeService(context);
+    await stopDaemon(context);
+  } finally {
+    await release();
+  }
+}

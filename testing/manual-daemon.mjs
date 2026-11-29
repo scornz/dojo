@@ -267,9 +267,15 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
   await noService();
   console.log('PASS installing over a running manual daemon keeps it and its servers running');
 
+  await assert.rejects(run(['uninstall', '--yes']), /Stop the daemon you started/);
+  assert.ok(existsSync(installed));
   await run(['daemon', 'stop']);
   await restarted.exit;
   for (const pid of Object.values(servers)) assert.equal(await live(pid), false);
+  await run(['uninstall', '--yes']);
+  assert.equal(existsSync(installed), false);
+  await noService();
+  console.log('PASS uninstall waits for a daemon you run yourself to stop, then removes dojo');
 } finally {
   await exec(native, ['daemon', 'stop'], { env, timeout: 30_000 }).catch(() => {});
   for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');

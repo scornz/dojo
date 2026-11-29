@@ -294,6 +294,11 @@ esac
   assert.match(manualFirst.stderr, /Start it with dojo daemon run/);
   await manual(packagedManual);
   console.log('PASS DOJO_DAEMON_MODE=manual sets up a package-manager install with no service');
+  const freshHome = join(root, 'fresh-home');
+  await mkdir(freshHome);
+  launch(['uninstall', '--yes'], { HOME: freshHome });
+  await assert.rejects(readFile(join(freshHome, '.local/bin/dojo')), { code: 'ENOENT' });
+  console.log('PASS a package-manager copy uninstalls without installing the managed copy first');
   // dojo-next, the internal build before the public release, is replaced like an older version.
   const nextHome = join(root, 'next-home');
   const nextManaged = join(nextHome, '.local/bin/dojo');

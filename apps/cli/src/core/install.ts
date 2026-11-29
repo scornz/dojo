@@ -163,6 +163,20 @@ export async function installBootstrap(
   if (manual) await noteStoppedDaemon(context, context.stdout);
 }
 
+// Removes the daemon service, dojo's startup hooks and status line, and the installed command.
+// ~/.dojo stays, with the added accounts' sign-ins and the settings.
+export async function uninstall(context: Context): Promise<void> {
+  const { uninstallDaemon } = await import('../daemon/install.ts');
+  await uninstallDaemon(context);
+  const { removeUsageHook } = await import('../usage/install.ts');
+  try {
+    await removeUsageHook(context);
+  } catch {
+    context.stderr("dojo could not remove its status line from Claude's settings.json.");
+  }
+  await rm(context.paths.executable, { force: true });
+}
+
 // Homebrew and npm launch their copy with DOJO_BOOTSTRAP=1. On first run it installs itself as
 // ~/.local/bin/dojo with the daemon; every run then hands off to that copy, which updates itself.
 export async function handOff(context: Context, argv: readonly string[]): Promise<void> {

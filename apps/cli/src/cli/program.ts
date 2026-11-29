@@ -9,6 +9,7 @@ import { registerDaemon } from './daemon.ts';
 import { registerHost } from './host.ts';
 import { registerUsage } from './usage.ts';
 import { registerStatus } from './status.ts';
+import { registerUninstall } from './uninstall.ts';
 import { Command } from 'commander';
 import type { Context } from '../core/context.ts';
 import { checkForUpdate } from '../core/update.ts';
@@ -29,6 +30,7 @@ export function buildProgram(context: Context): Command {
         'version',
         'bootstrap-install',
         'update',
+        'uninstall',
         'status',
         'tui',
         '_usage-status-line',
@@ -45,6 +47,7 @@ export function buildProgram(context: Context): Command {
         'version',
         'bootstrap-install',
         'update',
+        'uninstall',
         'daemon',
         '_usage-status-line',
         'pair',
@@ -103,6 +106,7 @@ export function buildProgram(context: Context): Command {
   registerSession(program, context);
   registerOpen(program, context);
   registerRc(program, context);
+  registerUninstall(program, context);
   const dashboard = async () => {
     if (
       !process.stdin.isTTY ||
