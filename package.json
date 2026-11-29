@@ -1,0 +1,32 @@
+{
+  "name": "dojo",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kzn-code/dojo-next.git"
+  },
+  "scripts": {
+    "types:check": "pnpm typecheck",
+    "lint": "pnpm format:check",
+    "test": "node testing/release.mjs",
+    "compile": "node scripts/compile.mjs",
+    "release:prepare": "node scripts/release.mjs --prepare-only",
+    "typecheck": "pnpm --filter @dojo/cli typecheck",
+    "format": "prettier --ignore-unknown --write apps scripts testing .github CONTRIBUTING.md package.json pnpm-workspace.yaml commitlint.config.mjs",
+    "format:check": "prettier --ignore-unknown --check apps scripts testing .github CONTRIBUTING.md package.json pnpm-workspace.yaml commitlint.config.mjs",
+    "hooks:install": "git config --local core.hooksPath .githooks",
+    "test:daemon": "node testing/daemon.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "20.5.3",
+    "@commitlint/config-conventional": "20.5.3",
+    "prettier": "3.8.2",
+    "ws-node": "npm:ws@8.19.0"
+  }
+}

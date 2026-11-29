@@ -1,0 +1,232 @@
+import { checkProfileRoot } from '../accounts/layout.ts';
+import { createHash } from 'node:crypto';
+import { realpath, stat } from 'node:fs/promises';
+import { join, parse, resolve } from 'node:path';
+import { accountNameSchema, editConfig, readConfig, type Account } from '../accounts/config.ts';
+import { readClaudeLogin } from '../accounts/identity.ts';
+import type { Context } from '../core/context.ts';
+import { acquireLock } from '../core/lock.ts';
+import { ensureClaudeTrust, isClaudeProjectTrusted } from './providers.ts';
+
+export type ProjectAction = 'set-primary' | 'add' | 'remove';
+export type ProjectFolder = { folder: string; primary: boolean };
+export type ProjectStatus = ProjectFolder & {
+  state: 'running' | 'stopped' | 'starting' | 'unavailable';
+  pid?: number;
+  message?: string;
+};
+const projectMessages = {
+  input: 'Use an existing project directory on the selected machine.',
+  directory: 'Choose an existing project directory on the selected machine.',
+  account: 'This Claude account is not registered on the selected machine.',
+  pending: 'Finish changing the Claude account before editing its projects.',
+  verify: 'The selected Claude profile could not be verified.',
+  login: 'Sign in to the registered Claude account first.',
+  primary: 'Choose a new primary before removing the current primary project.',
+  busy: 'Another account change is in progress. Try again when it finishes.',
+  changed: 'The account or project changed. Check the folder and confirm again.',
+  redirect: 'The project directory changed. Check it again.',
+  saved: 'The projects were saved. Check daemon status to confirm the new servers.',
+  trustWrite: 'Claude could not save trust for this project in the selected account.',
+  trustRead: 'Could not read Claude project trust for the selected account.',
+};
+export class ProjectError extends Error {
+  static fromMessage(value: unknown): ProjectError | undefined {
+    return typeof value === 'string' && Object.values(projectMessages).includes(value)
+      ? new ProjectError(value)
+      : undefined;
+  }
+}
+export function projectFolders(account: Account, hostFolder: string): ProjectFolder[] {
+  const primary = account.rc?.primary ?? hostFolder;
+  return [...new Set([primary, ...(account.rc?.additional ?? [])])].map((folder) => ({
+    folder,
+    primary: folder === primary,
+  }));
+}
+export function projectRevision(account: Account, hostFolder: string): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        account.name,
+        account.email?.toLowerCase(),
+        projectFolders(account, hostFolder),
+      ]),
+    )
+    .digest('hex');
+}
+function absoluteInput(context: Context, input: string): string {
+  if (
+    !input ||
+    /[\x00-\x1f\x7f]/.test(input) ||
+    (input.startsWith('~') && input !== '~' && !input.startsWith('~/'))
+  )
+    throw new ProjectError(projectMessages.input);
+  return input === '~'
+    ? context.paths.home
+    : input.startsWith('~/')
+      ? resolve(context.paths.home, input.slice(2))
+      : resolve(input);
+}
+export async function resolveProjectFolder(context: Context, input: string): Promise<string> {
+  try {
+    const folder = await realpath(absoluteInput(context, input));
+    if (folder === parse(folder).root || !(await stat(folder)).isDirectory()) throw new Error();
+    return folder;
+  } catch {
+    throw new ProjectError(projectMessages.directory);
+  }
+}
+
+async function changePlan(context: Context, name: string, action: ProjectAction, input: string) {
+  const config = await readConfig(context);
+  const stored = config.accounts.find((a) => a.name === name && a.tool === 'claude');
+  if (!stored) throw new ProjectError(projectMessages.account);
+  if (stored.changePending) throw new ProjectError(projectMessages.pending);
+  let account = stored;
+  if (action !== 'remove') {
+    try {
+      await checkProfileRoot(context, stored, { owned: true });
+    } catch {
+      throw new ProjectError(projectMessages.verify);
+    }
+    const login = await readClaudeLogin(context, stored).catch(() => {
+      context.signal.throwIfAborted();
+      throw new ProjectError(projectMessages.verify);
+    });
+    if (
+      !login.email ||
+      (stored.name !== 'main' && !stored.email) ||
+      (stored.email && stored.email.toLowerCase() !== login.email)
+    )
+      throw new ProjectError(projectMessages.login);
+    account = { ...stored, email: login.email };
+  }
+  const primary = stored.rc?.primary ?? config.hostFolder;
+  const all = projectFolders(stored, config.hostFolder).map((p) => p.folder);
+  let folder: string;
+  if (action === 'remove' && all.includes(absoluteInput(context, input)))
+    folder = absoluteInput(context, input);
+  else folder = await resolveProjectFolder(context, input);
+  const canonicalPrimary = await realpath(primary).catch(() => primary);
+  if (action === 'remove' && folder === canonicalPrimary)
+    throw new ProjectError(projectMessages.primary);
+  const already =
+    action === 'set-primary'
+      ? canonicalPrimary === folder
+      : all.includes(folder) || canonicalPrimary === folder;
+  const change =
+    action === 'remove'
+      ? already
+      : !already ||
+        !(await isClaudeProjectTrusted(context, stored, folder).catch(() => {
+          throw new ProjectError(projectMessages.trustRead);
+        }));
+  const location =
+    action === 'remove'
+      ? undefined
+      : await stat(folder, { bigint: true }).catch(() => {
+          throw new ProjectError(projectMessages.directory);
+        });
+  const expectedProjects = createHash('sha256')
+    .update(
+      JSON.stringify([
+        projectRevision(account, config.hostFolder),
+        action,
+        folder,
+        location?.dev.toString(),
+        location?.ino.toString(),
+      ]),
+    )
+    .digest('hex');
+  return {
+    folder,
+    primary: canonicalPrimary,
+    change,
+    expectedProjects,
+    account: stored,
+    hostFolder: config.hostFolder,
+  };
+}
+
+export async function planClaudeProjectChange(
+  context: Context,
+  name: string,
+  action: ProjectAction,
+  input: string,
+) {
+  accountNameSchema.parse(name);
+  const { folder, primary, change, expectedProjects } = await changePlan(
+    context,
+    name,
+    action,
+    input,
+  );
+  return { folder, primary, change, expectedProjects };
+}
+
+export async function editClaudeProjects(
+  context: Context,
+  name: string,
+  action: ProjectAction,
+  canonicalFolder: string,
+  expectedProjects?: string,
+): Promise<void> {
+  accountNameSchema.parse(name);
+  const unlock = await acquireLock(join(context.paths.config, 'account-changes.lock'));
+  if (!unlock) throw new ProjectError(projectMessages.busy);
+  try {
+    const plan = await changePlan(context, name, action, canonicalFolder);
+    if (
+      plan.folder !== canonicalFolder ||
+      (expectedProjects !== undefined && expectedProjects !== plan.expectedProjects)
+    )
+      throw new ProjectError(projectMessages.changed);
+    if (!plan.change) return;
+    const prior = projectRevision(plan.account, plan.hostFolder);
+    if (action !== 'remove') {
+      const trusted = await ensureClaudeTrust(context, plan.account, canonicalFolder).catch(() => {
+        throw new ProjectError(projectMessages.trustWrite);
+      });
+      if (trusted !== canonicalFolder) throw new ProjectError(projectMessages.redirect);
+    }
+    await editConfig(context, (c) => {
+      const row = c.accounts.find((a) => a.name === name && a.tool === 'claude');
+      if (!row || row.changePending || projectRevision(row, c.hostFolder) !== prior)
+        throw new ProjectError(projectMessages.changed);
+      const extras = new Set(row.rc?.additional ?? []);
+      if (action === 'set-primary') {
+        extras.delete(canonicalFolder);
+        row.rc = { primary: canonicalFolder, additional: [...extras] };
+      } else {
+        if (action === 'remove') extras.delete(canonicalFolder);
+        else if (canonicalFolder !== plan.primary) extras.add(canonicalFolder);
+        row.rc = { ...row.rc, additional: [...extras] };
+      }
+    });
+  } finally {
+    await unlock();
+  }
+  try {
+    const { daemonRequest } = await import('./control.ts');
+    await daemonRequest(context, 'reconcile', { tool: 'claude', name });
+  } catch (e) {
+    context.signal.throwIfAborted();
+    if (!['ENOENT', 'ECONNREFUSED'].includes((e as NodeJS.ErrnoException).code ?? ''))
+      throw new ProjectError(projectMessages.saved);
+    const { daemonPaths } = await import('./state.ts');
+    const lock = await acquireLock(daemonPaths(context).lock);
+    if (lock) {
+      try {
+        const cfg = await readConfig(context),
+          account = cfg.accounts.find((a) => a.tool === 'claude' && a.name === name);
+        if (account) {
+          const { reconcileClaudeWorkers } = await import('./claude-workers.ts');
+          await reconcileClaudeWorkers(context, account, cfg.hostFolder, false);
+        }
+      } finally {
+        await lock();
+      }
+    }
+  }
+}

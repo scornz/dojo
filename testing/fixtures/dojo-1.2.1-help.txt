@@ -1,0 +1,25 @@
+Usage: dojo [options] [command]
+
+Open the dojo app, set up your laptop, and manage Kaizen devboxes.
+
+Options:
+  --json               Print machine-readable output
+  --yes                Accept setup and lifecycle prompts
+  --no-update          Skip the automatic update check
+  --debug              Include stack traces in error output
+  --port <port>        Serve the dojo app from this command on a fixed port
+  --no-open            Serve the dojo app from this command and print its URL
+  -h, --help           display help for command
+
+Commands:
+  version              Print the installed version
+  update [options]     Update Dojo, pin a published version, or restore
+                       automatic updates
+  status               Show your setup and a table of your devboxes with
+                       remote-control health
+  session              List, start, resume, attach to, close, and open Claude
+                       and Codex sessions
+  changelog [options]  Show what changed in recent Dojo releases
+  config               Read and change Claude, Codex, and Dojo settings
+  setup [options]      Set up this laptop for daily development
+  devbox               Create and manage your Coder devboxes

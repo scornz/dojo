@@ -1,0 +1,336 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import type { Account } from '../accounts/config.ts';
+import type { Context } from '../core/context.ts';
+import { writeJson } from '../core/files.ts';
+import { projectFolders, type ProjectStatus } from './claude-projects.ts';
+import { startClaude } from './providers.ts';
+import {
+  daemonPaths,
+  identitySchema,
+  sameProcess,
+  processIdentity,
+  terminate,
+  type ProcessIdentity,
+} from './state.ts';
+
+const digest = (folder: string) => createHash('sha256').update(folder).digest('hex');
+const primaryFile = (c: Context, a: Account) =>
+  join(daemonPaths(c).children, 'claude.' + a.name + '.json');
+function extraFile(c: Context, a: Account, folder: string) {
+  return join(daemonPaths(c).children, 'claude.' + a.name + '.' + digest(folder) + '.json');
+}
+export async function claudeWorkerFiles(c: Context, a: Account) {
+  const root = daemonPaths(c).children,
+    prefix = 'claude.' + a.name + '.';
+  const entries = await readdir(root).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  });
+  return [
+    primaryFile(c, a),
+    ...entries
+      .filter(
+        (name) => name.startsWith(prefix) && /^[a-f0-9]{64}\.json$/.test(name.slice(prefix.length)),
+      )
+      .map((name) => join(root, name)),
+  ];
+}
+class UnverifiedWorker extends Error {}
+async function readWorkerFile(file: string): Promise<Partial<ProcessIdentity> | undefined> {
+  let handle;
+  try {
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const metadata = await handle.stat();
+    if (!metadata.isFile() || metadata.size > 16 * 1024) throw new UnverifiedWorker();
+    const raw = JSON.parse(await handle.readFile('utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new UnverifiedWorker();
+    return raw;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new UnverifiedWorker();
+  } finally {
+    await handle?.close();
+  }
+}
+async function recordedWorker(c: Context, file: string) {
+  const raw = await readWorkerFile(file);
+  if (!raw) return;
+  const checked = identitySchema.safeParse(raw);
+  if (checked.success && (await sameProcess(c, checked.data))) return checked.data;
+  if (!raw.pid || !Number.isSafeInteger(raw.pid) || raw.pid < 2) throw new UnverifiedWorker();
+  const observed = await processIdentity(c, raw.pid);
+  if (observed) {
+    if (
+      observed.bootId !== 'darwin' &&
+      typeof raw.bootId === 'string' &&
+      typeof raw.startTicks === 'string' &&
+      (observed.bootId !== raw.bootId || observed.startTicks !== raw.startTicks)
+    )
+      return;
+    throw new UnverifiedWorker();
+  }
+  try {
+    process.kill(raw.pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    throw new UnverifiedWorker();
+  }
+  const state = await c.runner.spawn(['ps', '-p', String(raw.pid), '-o', 'stat='], {
+    env: { ...c.env, LC_ALL: 'C' },
+    signal: c.signal,
+    timeoutMs: 1500,
+  });
+  if (state.code !== 0 || !state.stdout.trim().startsWith('Z')) throw new UnverifiedWorker();
+}
+async function stopFile(c: Context, file: string, a: Account) {
+  const worker = await recordedWorker(c, file);
+  if (worker) {
+    if (
+      (worker.projectAccount !== undefined && worker.projectAccount !== a.name) ||
+      (file !== primaryFile(c, a) &&
+        (!worker.projectFolder ||
+          file !== extraFile(c, a, worker.projectFolder) ||
+          worker.projectAccount !== a.name))
+    )
+      throw new Error('Could not verify the account and project of this worker.');
+    await terminate(c, worker);
+    if (await sameProcess(c, worker))
+      throw new Error('A Claude Remote Control server did not stop.');
+  }
+  await rm(file, { force: true });
+}
+export async function stopClaudeWorkers(c: Context, a: Account) {
+  let failed = false;
+  for (const file of await claudeWorkerFiles(c, a)) {
+    try {
+      await stopFile(c, file, a);
+    } catch {
+      c.signal.throwIfAborted();
+      failed = true;
+    }
+  }
+  if (failed) throw new Error('One or more Claude Remote Control servers could not be stopped.');
+}
+export async function servingClaudePids(c: Context, a: Account, pids: (number | null)[]) {
+  const result = new Map<number, boolean>();
+  for (const file of await claudeWorkerFiles(c, a)) {
+    let raw: Partial<ProcessIdentity> | undefined;
+    try {
+      raw = await readWorkerFile(file);
+    } catch (error) {
+      if (!(error instanceof UnverifiedWorker)) throw error;
+      for (const pid of pids) if (pid && !result.has(pid)) result.set(pid, false);
+      continue;
+    }
+    if (raw && (!raw.pid || !Number.isSafeInteger(raw.pid) || raw.pid < 2)) {
+      for (const pid of pids) if (pid && !result.has(pid)) result.set(pid, false);
+      continue;
+    }
+    if (!raw?.pid || !pids.includes(raw.pid)) continue;
+    const proof = identitySchema.safeParse(raw);
+    const verified =
+      proof.success &&
+      (raw.projectAccount === undefined || raw.projectAccount === a.name) &&
+      (await sameProcess(c, proof.data));
+    result.set(raw.pid, result.get(raw.pid) === true || verified);
+  }
+  return result;
+}
+
+async function verifiedCwdIdentity(
+  context: Context,
+  worker: ProcessIdentity,
+  folder: string,
+): Promise<string | undefined> {
+  try {
+    const expected = await stat(folder, { bigint: true });
+    if (process.platform === 'linux') {
+      const path = '/proc/' + worker.pid + '/cwd';
+      const live = await stat(path, { bigint: true });
+      if (
+        live.dev !== expected.dev ||
+        live.ino !== expected.ino ||
+        (await realpath(path)) !== folder
+      )
+        return undefined;
+    } else if (process.platform === 'darwin') {
+      // lsof restricts the projection to this process's cwd vnode. No arguments, environment or open files are requested.
+      const report = await context.runner.spawn(
+        ['/usr/sbin/lsof', '-nP', '-a', '-p', String(worker.pid), '-d', 'cwd', '-F', 'fDin'],
+        { signal: context.signal, timeoutMs: 1800 },
+      );
+      const fields = report.stdout.trimEnd().split('\n');
+      const device = fields.find((line) => /^D0x[0-9a-f]+$/i.test(line))?.slice(1);
+      if (
+        report.code !== 0 ||
+        !fields.includes('p' + worker.pid) ||
+        !fields.includes('fcwd') ||
+        !fields.includes('n' + folder) ||
+        !fields.includes('i' + expected.ino) ||
+        !device ||
+        BigInt(device) !== expected.dev
+      )
+        return undefined;
+    } else return undefined;
+    return (await sameProcess(context, worker))
+      ? String(expected.dev) + ':' + String(expected.ino)
+      : undefined;
+  } catch {
+    context.signal.throwIfAborted();
+    return undefined;
+  }
+}
+
+export async function reconcileClaudeWorkers(
+  c: Context,
+  a: Account,
+  hostFolder: string,
+  start = true,
+  check = () => c.signal.throwIfAborted(),
+): Promise<ProjectStatus[]> {
+  const oldDefault = await realpath(hostFolder).catch(() => hostFolder);
+  const targets = projectFolders(a, oldDefault);
+  const primary = primaryFile(c, a);
+  const wanted = new Map(
+    targets.map((row) => [row.folder, row.primary ? primary : extraFile(c, a, row.folder)]),
+  );
+  const current = new Map<string, { file: string; worker: ProcessIdentity }>();
+  const blocked = new Set<string>();
+  for (const file of await claudeWorkerFiles(c, a)) {
+    let worker;
+    try {
+      worker = await recordedWorker(c, file);
+    } catch (e) {
+      if (!(e instanceof UnverifiedWorker)) throw e;
+      blocked.add(file);
+      continue;
+    }
+    if (!worker) {
+      await rm(file, { force: true });
+      continue;
+    }
+    if (
+      (worker.projectAccount !== undefined && worker.projectAccount !== a.name) ||
+      (file !== primary &&
+        (!worker.projectFolder ||
+          file !== extraFile(c, a, worker.projectFolder) ||
+          worker.projectAccount !== a.name))
+    )
+      throw new Error('Could not verify the account and project of this worker.');
+    const folder = worker.projectFolder ?? (file === primary ? oldDefault : undefined);
+    if (folder && (!worker.projectFolder || !worker.projectDirectory)) {
+      const observed = await verifiedCwdIdentity(c, worker, folder);
+      if (!observed) {
+        await stopFile(c, file, a);
+        continue;
+      }
+      worker.projectDirectory = observed;
+    }
+    if (folder && current.get(folder)?.worker.pid === worker.pid) {
+      await rm(file, { force: true });
+      continue;
+    }
+    if (!folder || !wanted.has(folder) || current.has(folder)) {
+      await stopFile(c, file, a);
+      continue;
+    }
+    current.set(folder, { file, worker });
+  }
+  // Move the old primary out of its reserved slot first when two live roles are swapped.
+  for (const [folder, entry] of current) {
+    if (entry.file === primary && wanted.get(folder) !== primary) {
+      const file = wanted.get(folder)!;
+      if (blocked.has(file)) continue;
+      await rename(entry.file, file);
+      entry.file = file;
+    }
+  }
+  const rows: ProjectStatus[] = [];
+  for (const target of targets) {
+    check();
+    const file = wanted.get(target.folder)!;
+    if (blocked.has(file)) {
+      rows.push({
+        ...target,
+        state: 'unavailable',
+        message: 'The recorded project process could not be verified.',
+      });
+      continue;
+    }
+    let owned = current.get(target.folder)?.worker;
+    try {
+      let directory;
+      try {
+        const canonical = await realpath(target.folder);
+        if (canonical !== target.folder) throw new Error('Project directory changed.');
+        const meta = await stat(canonical, { bigint: true });
+        if (!meta.isDirectory()) throw new Error('Project directory changed.');
+        directory = String(meta.dev) + ':' + String(meta.ino);
+      } catch (e) {
+        if (owned) await stopFile(c, current.get(target.folder)!.file, a);
+        throw e;
+      }
+      if (owned?.projectDirectory && owned.projectDirectory !== directory) {
+        await stopFile(c, current.get(target.folder)!.file, a);
+        owned = undefined;
+      }
+      if (owned) {
+        const previous = current.get(target.folder)!.file;
+        if (previous !== file) await rename(previous, file);
+        if (owned.projectFolder === undefined || !owned.projectDirectory || !owned.projectAccount)
+          await writeJson(file, {
+            ...owned,
+            projectFolder: target.folder,
+            projectAccount: a.name,
+            projectDirectory: directory,
+          });
+      } else {
+        if (!start) {
+          rows.push({ ...target, state: 'stopped' });
+          continue;
+        }
+        const canonical = await realpath(target.folder);
+        if (canonical !== target.folder)
+          throw new Error('The configured directory now resolves to a different path.');
+        const suffix =
+          basename(canonical)
+            .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+            .slice(0, 32) || 'project';
+        const prefix = target.primary
+          ? a.name
+          : a.name + '-' + suffix + '-' + digest(canonical).slice(0, 8);
+        owned = await startClaude(c, a, canonical, prefix);
+        try {
+          await writeJson(file, {
+            ...owned,
+            projectFolder: canonical,
+            projectAccount: a.name,
+            projectDirectory: directory,
+          });
+        } catch (error) {
+          await terminate(c, owned);
+          throw error;
+        }
+      }
+      rows.push({ ...target, state: 'running', pid: owned.pid });
+    } catch (error) {
+      check();
+      const text = error instanceof Error ? error.message : '';
+      const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      rows.push({
+        ...target,
+        state: 'unavailable',
+        message: missing
+          ? 'The project directory or Claude CLI is missing.'
+          : text.includes('trust')
+            ? 'Approve this exact project folder before starting Remote Control.'
+            : 'Could not verify or start this project server.',
+      });
+    }
+  }
+  check();
+  return rows;
+}
