@@ -453,7 +453,7 @@ try {
     runner: {
       start: context.runner.start.bind(context.runner),
       async spawn(args, options) {
-        // Desktop inspection can run locally alongside the two SSH reads on macOS.
+        // Desktop inspection can run locally alongside the SSH reads on macOS.
         if (args[0] !== 'ssh') return { code: 1, stdout: '', stderr: '' };
         const host = args[args.indexOf('--') + 1];
         running++;
@@ -474,9 +474,9 @@ try {
       if (
         !early &&
         partial.hosts.some((h) => h.host === 'off' && h.state === 'unavailable' && h.error) &&
-        partial.hosts.some((h) => h.host === 'slow' && h.state === 'connecting')
+        partial.hosts.some((h) => h.host === 'test-host' && h.status)
       ) {
-        early = partial.hosts.some((h) => h.host === 'test-host' && h.status);
+        early = partial.hosts.some((h) => h.host === 'slow' && h.state === 'connecting');
         releaseSlow();
       }
     });
@@ -484,7 +484,27 @@ try {
     clearTimeout(fallback);
   }
   assert.ok(early, 'Healthy and unavailable peers should both arrive before a slow peer');
-  assert.equal(peak, 2);
+  assert.ok(peak > 2, 'Hosts should be read in parallel');
+  const crowd = Array.from({ length: 10 }, (_, i) => 'held-' + i);
+  await writeFile(file, previous.replace('["test-host"]', JSON.stringify(crowd)));
+  // Hold every read long enough for any host beyond the cap to start.
+  const gate = new Promise((resolve) => setTimeout(resolve, 500));
+  running = 0;
+  peak = 0;
+  await readDashboard({
+    ...context,
+    runner: {
+      start: context.runner.start.bind(context.runner),
+      async spawn(args) {
+        if (args[0] !== 'ssh') return { code: 1, stdout: '', stderr: '' };
+        peak = Math.max(peak, ++running);
+        await gate;
+        running--;
+        return { code: 1, stdout: '', stderr: '' };
+      },
+    },
+  });
+  assert.equal(peak, 8);
   await writeFile(file, previous);
   assert.ok((await readDashboard(context)).hosts[1].status);
   await writeFile(
