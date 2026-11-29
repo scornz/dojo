@@ -191,7 +191,7 @@ export async function verifyEmailAccounts({ home, config, run, native, env }) {
 
   // Someone signs a profile in to another account outside dojo.
   await next('drift@example.invalid');
-  const outside = { HOME: home, PATH: env.PATH, DOJO_TEST_ONLY: '1' };
+  const outside = { HOME: home, PATH: env.PATH, USER: env.USER, DOJO_TEST_ONLY: '1' };
   await exec(join(home, '.local', 'bin', 'claude'), ['auth', 'login'], {
     env: { ...outside, CLAUDE_CONFIG_DIR: join(config, 'claude', 'account-2', 'config') },
   });
