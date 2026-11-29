@@ -27,6 +27,10 @@ const env = {
   DOJO_TEST_ONLY: '1',
   ANTHROPIC_API_KEY: 'fixture-only',
   OPENAI_API_KEY: 'fixture-only',
+  // As if dojo were started from a Claude Code or Codex session.
+  CLAUDECODE: 'fixture-only',
+  CLAUDE_CODE_SESSION_ID: 'fixture-only',
+  CODEX_THREAD_ID: 'fixture-only',
 };
 const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
 const run = async (...args) =>
