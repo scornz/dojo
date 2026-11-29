@@ -4,19 +4,25 @@ import { z } from 'zod';
 import type { Context } from './context.ts';
 
 export const productId = 'dojo';
+// The internal build before the public release. It used the same paths and services, so installing
+// Dojo replaces it.
+export const predecessorId = 'dojo-next';
 export const productVersion = z.string().regex(/^\d+\.\d+\.\d+$/);
 const identity = z.object({
-  product: z.literal(productId),
+  product: z.enum([productId, predecessorId]),
   version: productVersion,
   stage: z.enum(['prerelease', 'stable']).optional(),
 });
 export type ProductIdentity = z.infer<typeof identity>;
 
 // Returns the identity a current Dojo prints for `--json version`, or nothing for any other program.
-export function identifyProduct(output: string): ProductIdentity | undefined {
+export function identifyProduct(
+  output: string,
+  product: string = productId,
+): ProductIdentity | undefined {
   try {
     const value = identity.safeParse(JSON.parse(output));
-    if (value.success) return value.data;
+    if (value.success && value.data.product === product) return value.data;
   } catch {
     /* Another program. */
   }
@@ -26,13 +32,14 @@ export function identifyProduct(output: string): ProductIdentity | undefined {
 export async function probeExecutable(
   context: Context,
   file: string,
+  product: string = productId,
 ): Promise<ProductIdentity | undefined> {
   const r = await context.runner.spawn([file, '--json', 'version'], {
     env: { ...context.env, DOJO_NO_UPDATE: '1' },
     signal: context.signal,
     timeoutMs: 10_000,
   });
-  return r.code === 0 ? identifyProduct(r.stdout.trim()) : undefined;
+  return r.code === 0 ? identifyProduct(r.stdout.trim(), product) : undefined;
 }
 
 // A missing destination is not a fresh installation when an earlier service can still launch it.

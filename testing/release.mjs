@@ -257,6 +257,19 @@ esac
   assert.equal(launch(['status']).stdout.trim(), 'managed status');
   assert.equal(launch(['version'], { DOJO_NO_UPDATE: '1' }).stdout.trim(), version);
   console.log('PASS a package-manager copy installs the managed copy once, then hands off to it');
+  // dojo-next, the internal build before the public release, is replaced like an older version.
+  const nextHome = join(root, 'next-home');
+  const nextManaged = join(nextHome, '.local/bin/dojo');
+  await mkdir(dirname(nextManaged), { recursive: true });
+  const nextIdentity = JSON.stringify({ product: 'dojo-next', version, stage: 'prerelease' });
+  await writeFile(nextManaged, `#!/bin/sh\necho '${nextIdentity}'\n`, { mode: 0o755 });
+  const nextReceipt = join(nextHome, '.dojo/preview-source.json');
+  await mkdir(dirname(nextReceipt));
+  await writeFile(nextReceipt, '{}');
+  assert.equal(launch(['version'], { HOME: nextHome }).stdout.trim(), version);
+  assert.equal(digest(await readFile(nextManaged)), digest(await readFile(native)));
+  await assert.rejects(readFile(nextReceipt), { code: 'ENOENT' });
+  console.log('PASS a package-manager copy replaces an installed dojo-next');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
