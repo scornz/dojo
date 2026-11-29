@@ -185,8 +185,10 @@ export async function changeAccount(
         }
         await offerRemoteControl(context, account, followUps);
       }
-      await startInstalledDaemon(context);
-      const status = (await daemonRequest(context, 'reconcile', { tool, name })) as DaemonStatus;
+      const started = await startInstalledDaemon(context, false);
+      const status = started.daemon
+        ? ((await daemonRequest(context, 'reconcile', { tool, name })) as DaemonStatus)
+        : started;
       const row = status.accounts.find((a) => same(a, account));
       relayReady =
         row?.server.relay === 'connected' ||

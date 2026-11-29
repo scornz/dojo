@@ -1,8 +1,14 @@
 import { registerCodexRestart } from './codex-control.ts';
-import type { Command } from 'commander';
+import { Argument, type Command } from 'commander';
 import type { Context } from '../core/context.ts';
 import { daemonRequest, daemonStatus, ensureDaemon, runDaemon } from '../daemon/control.ts';
-import { installDaemon, startInstalledDaemon, stopInstalledDaemon } from '../daemon/install.ts';
+import {
+  daemonMode,
+  installDaemon,
+  startInstalledDaemon,
+  stopInstalledDaemon,
+  type DaemonMode,
+} from '../daemon/install.ts';
 import { ensureRecovery, runRecovery } from '../daemon/recovery.ts';
 
 export function registerDaemon(program: Command, context: Context): void {
@@ -30,7 +36,21 @@ export function registerDaemon(program: Command, context: Context): void {
     .command('status')
     .description('Report local daemon state')
     .action(async () => print(await daemonStatus(context)));
-  daemon.command('run', { hidden: true }).action(async () => runDaemon(context));
+  daemon
+    .command('mode')
+    .description('Show or change who runs the daemon: a service, or you with dojo daemon run')
+    .addArgument(new Argument('[mode]').choices(['service', 'manual']))
+    .action(async (mode?: DaemonMode) => {
+      const current = await daemonMode(context);
+      if (mode === 'service' && current === 'manual' && (await daemonStatus(context)).daemon)
+        throw new Error('Stop the daemon you started with dojo daemon run, then try again.');
+      if (mode) await installDaemon(context, mode);
+      print({ mode: mode ?? current });
+    });
+  daemon
+    .command('run')
+    .description('Run the daemon in this terminal')
+    .action(async () => runDaemon(context));
   daemon
     .command('reconcile')
     .description('Recheck account identities and servers')

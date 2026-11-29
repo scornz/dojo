@@ -167,7 +167,9 @@ async function signalRecordedDaemon(context: Context, original: ProcessIdentity)
   const command = report.stdout.trim();
   if (
     report.code !== 0 ||
-    ![context.paths.executable, process.execPath].some((exe) => command === exe + ' daemon run')
+    ![context.paths.executable, process.execPath, 'dojo'].some(
+      (exe) => command === exe + ' daemon run',
+    )
   )
     throw new Error('Could not verify the daemon process after its socket disappeared.');
   try {
@@ -389,6 +391,8 @@ export async function runDaemon(context: Context): Promise<void> {
       }
       if (!signal.aborted && context.env.DOJO_NO_UPDATE !== '1' && Date.now() >= nextUpdate) {
         nextUpdate = Date.now() + 120_000;
+        // After an update the daemon exits and leaves its servers running. The service or your
+        // restart loop starts the new version, which adopts them.
         const changed = await checkForUpdate(context, { reexec: false });
         if (changed.updated) break;
         const installed = await context.runner

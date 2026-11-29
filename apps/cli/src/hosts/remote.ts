@@ -44,9 +44,17 @@ export function sshAlias(value: string): string {
   return value;
 }
 
-function noUpdateEnv(context: Context): string {
-  return context.env.DOJO_NO_UPDATE === '1' ? 'export DOJO_NO_UPDATE=1; ' : '';
+// Passes on the update and daemon mode choices, so an installer on the host honors them too.
+function remoteEnv(context: Context): string {
+  const mode = context.env.DOJO_DAEMON_MODE;
+  return (
+    (context.env.DOJO_NO_UPDATE === '1' ? 'export DOJO_NO_UPDATE=1; ' : '') +
+    (mode === 'service' || mode === 'manual' ? `export DOJO_DAEMON_MODE=${mode}; ` : '')
+  );
 }
+
+const notRunning = (host: string) =>
+  `The Dojo daemon on ${host} is not running. Start it there with dojo daemon run.`;
 
 export class HostError extends Error {
   constructor(
@@ -271,7 +279,7 @@ async function shipRelease(
           context,
           host,
           `set -eu
-umask 077
+${remoteEnv(context)}umask 077
 manifest=$(mktemp "$HOME/.local/bin/.dojo-manifest.XXXXXX")
 trap 'rm -f "$manifest"' EXIT
 printf '%s\\n' ${shellQuote(JSON.stringify(manifest))} > "$manifest"
@@ -303,7 +311,7 @@ basename "$directory"`,
     );
     if (copy.code !== 0) throw new Error(`Dojo could not copy its binary to ${host}.`);
     const install = `set -eu
-${noUpdateEnv(context)}candidate="$HOME/${remoteDirectory}/dojo"
+${remoteEnv(context)}candidate="$HOME/${remoteDirectory}/dojo"
 test "$(wc -c < "$candidate" | tr -d '[:space:]')" = ${asset.size}
 ${hashFunction}
 test "$(digest "$candidate")" = ${shellQuote(asset.sha256)}
@@ -373,7 +381,10 @@ export async function addHost(
   } else if (mode === 'start') {
     if (found.state !== 'stopped')
       throw new Error('Only a compatible stopped daemon can be started on this host.');
-    await checkedSsh(context, host, `exec ${executable} daemon start`, 60_000, 'start its daemon');
+    const start = await ssh(context, host, `exec ${executable} daemon start`, 60_000);
+    if (start.code !== 0 && start.stderr.includes('dojo daemon run'))
+      throw new Error(notRunning(host));
+    checked(host, start, 'start its daemon');
     if ((await inspectHost(context, host)).state !== 'ready')
       throw new Error('The remote daemon did not become ready.');
   } else {
@@ -393,12 +404,13 @@ export async function addHost(
       await checkedSsh(
         context,
         host,
-        `${noUpdateEnv(context)}exec ${executable} daemon install`,
+        `${remoteEnv(context)}exec ${executable} daemon install`,
         60_000,
         'install its daemon',
       );
     }
-    const installed = (await inspectVersion(context, host)).version;
+    const after = await inspectHost(context, host);
+    const installed = after.version;
     if (
       !installed ||
       (bundle ? installed !== context.version : compareVersions(installed, context.version) < 0)
@@ -406,6 +418,7 @@ export async function addHost(
       throw new Error(
         `Dojo on ${host} still reports an older or unavailable version. Update its installation or release pin before adding it.`,
       );
+    if (after.state === 'stopped') context.stderr(notRunning(host));
   }
   await editConfig(context, (config) => {
     if (!config.hosts.includes(host)) config.hosts.push(host);
@@ -428,7 +441,7 @@ export async function runOnHost(
   const host = sshAlias(value);
   if (!(await readConfig(context)).hosts.includes(host)) await addHost(context, host);
   const args = context.json ? ['--json', ...argv] : argv;
-  const command = `${currentProductGuard}; ${noUpdateEnv(context)}exec ${executable} ${args.map(shellQuote).join(' ')}`;
+  const command = `${currentProductGuard}; ${remoteEnv(context)}exec ${executable} ${args.map(shellQuote).join(' ')}`;
   const result = await ssh(context, host, command, 5 * 60_000, true);
   return result.code;
 }
