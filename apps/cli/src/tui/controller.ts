@@ -4,13 +4,13 @@ import type { SignInControls, SignInEvents, SignInPrompt } from './sign-in.ts';
 import { join, resolve } from 'node:path';
 import { defaultThemes, type ThemeSettings } from './theme.ts';
 import type { CombinedStatus } from '../hosts/status.ts';
-import { accountNameSchema, type Tool } from '../accounts/config.ts';
+import type { Tool } from '../accounts/config.ts';
+import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
-import type { DashboardAction } from './actions.ts';
+import { signInCommand, type DashboardAction, type SignInAction } from './actions.ts';
 import { describeSettings, pendingNotice, remoteControlNotice } from '../daemon/claude-projects.ts';
 import {
   accountItems,
-  accountLabel,
   accountKey,
   identityKey,
   verifiedIdentity,
@@ -442,6 +442,13 @@ export class DashboardController {
     this.hooks.paint(true);
     this.hooks.loadSessions();
   }
+  private filterLabel() {
+    const f = this.filter;
+    const p = placements(this.hosts()).find(
+      (x) => x.host.alias === f?.host && x.account.tool === f?.tool && x.account.name === f?.name,
+    );
+    return p ? accountLabel(p.account) : 'this account';
+  }
   private activeProfile(ref: ProfileRef) {
     return placements(this.hosts()).find(
       (p) =>
@@ -496,7 +503,7 @@ export class DashboardController {
         };
         const tag = asHost
           ? p.host.label
-          : (account ?? title(p.account.tool) + ' ' + accountLabel(p.account.name));
+          : (account ?? title(p.account.tool) + ' ' + accountLabel(p.account));
         const relay = p.account.server.relay;
         const status = !p.host.status?.daemon
           ? 'Daemon offline'
@@ -508,7 +515,6 @@ export class DashboardController {
         const state = p.account.changePending
           ? 'Setup in progress'
           : status[0].toUpperCase() + status.slice(1);
-        const alias = p.account.name === 'main' ? 'main · Default' : p.account.name;
         return {
           label: tag,
           link: asHost
@@ -521,7 +527,10 @@ export class DashboardController {
           profile: this.button('detail:profile:' + scope, 'Manage profile', () =>
             this.showPlacement(p),
           ),
-          subtitle: (asHost ? '' : title(p.account.tool) + ' · ') + alias + ' · ' + state,
+          subtitle:
+            (asHost ? '' : title(p.account.tool) + ' · ') +
+            (p.account.name === 'main' ? 'Default · ' : '') +
+            state,
           tone:
             p.account.changePending || p.account.auth === 'identity_mismatch'
               ? ('warn' as const)
@@ -653,21 +662,14 @@ export class DashboardController {
     )
       throw new Error('The session changed. Refresh and select its current owner.');
   }
-  beginSignIn(
-    action: { kind: 'add-account' | 'login'; tool: Tool; account: string; host?: string },
-    cancel: () => void,
-  ): SignInEvents {
+  beginSignIn(action: SignInAction, cancel: () => void): SignInEvents {
     const field = text('return-code', 'Browser return code', 'Paste the code from your browser');
     this.auth = {
       field,
       tool: action.tool,
-      command: [
-        ...(action.host ? ['ssh', action.host + ', then "$HOME/.local/bin/dojo"'] : ['dojo']),
-        action.kind === 'login' ? 'login' : 'add',
-        action.tool,
-        action.account,
-        ...(action.tool === 'codex' ? ['--no-pair'] : []),
-      ].join(' '),
+      command:
+        (action.host ? 'ssh ' + action.host + ', then "$HOME/.local/bin/dojo" ' : 'dojo ') +
+        signInCommand(action),
       cancel,
       canceling: false,
       prompt: { message: 'Starting the official sign-in…', canOpen: false, canPaste: false },
@@ -675,9 +677,11 @@ export class DashboardController {
     this.returnFocus = this.focus;
     this.sheet = {
       title:
-        title(action.tool) +
-        ' sign-in · ' +
-        action.account +
+        (action.kind === 'add-account'
+          ? 'Add ' + title(action.tool) + ' account'
+          : title(action.tool) +
+            ' sign-in · ' +
+            accountLabel({ name: action.account, email: action.email })) +
         (action.host ? ' on ' + action.host : ''),
       fields: [],
       submit: 'Submit code',
@@ -806,7 +810,8 @@ export class DashboardController {
     });
     if (this.sheet?.quickChoice) this.choose(target);
   }
-  private addAccount(host?: string, initialName = '', fixedHost = false) {
+  // With firstSignIn, signs in the machine's default profile instead of adding another account.
+  private addAccount(host?: string, firstSignIn = false, fixedHost = false) {
     const targets = this.hosts()
       .filter((h) => h.status)
       .map((h) => ({ value: scopeValue(h.alias), label: h.label }));
@@ -815,28 +820,28 @@ export class DashboardController {
       tool = choice('tool', 'Provider', [
         { value: 'claude', label: 'Claude' },
         { value: 'codex', label: 'Codex' },
-      ]),
-      name = text('name', 'Account name', 'e.g. work');
-    name.value = initialName;
-    name.cursor = initialName.length;
+      ]);
     this.openSheet({
       title: fixedHost
         ? 'Add profile on ' + (this.hosts().find((h) => h.alias === host)?.label ?? localOr(host))
         : 'Add account',
-      fields: fixedHost ? [name, tool] : [name, tool, destination],
+      fields: fixedHost ? [tool] : [tool, destination],
       submit: 'Add account',
-      apply: () => {
-        if (!accountNameSchema.safeParse(name.value).success)
-          throw new Error(
-            'Use 1–32 lowercase letters, numbers or hyphens, starting with a letter.',
-          );
-        this.run({
-          kind: 'add-account',
-          tool: tool.value as Tool,
-          account: name.value,
-          host: decodeHost(destination.value),
-        });
-      },
+      apply: () =>
+        this.run(
+          firstSignIn
+            ? {
+                kind: 'login',
+                tool: tool.value as Tool,
+                account: 'main',
+                host: decodeHost(destination.value),
+              }
+            : {
+                kind: 'add-account',
+                tool: tool.value as Tool,
+                host: decodeHost(destination.value),
+              },
+        ),
     });
   }
   private addHost(
@@ -1043,7 +1048,11 @@ export class DashboardController {
   }
   actionSucceeded(action: DashboardAction) {
     this.returnToProjects(action);
-    if ((action.kind === 'login' || action.kind === 'add-account') && action.tool === 'claude')
+    if (
+      (action.kind === 'login' || action.kind === 'add-account') &&
+      action.tool === 'claude' &&
+      action.account
+    )
       this.rcOffer = { host: action.host, account: action.account };
     if (action.kind === 'login' || action.kind === 'add-account') {
       const selected =
@@ -1053,6 +1062,7 @@ export class DashboardController {
         this.route?.kind === 'profile' &&
         this.route.ref.host === action.host &&
         this.route.ref.tool === action.tool &&
+        action.kind === 'login' &&
         this.route.ref.name === action.account &&
         this.trail.length
       )
@@ -1082,7 +1092,7 @@ export class DashboardController {
     this.confirm(
       'Enable Remote Control',
       'Claude ' +
-        accountLabel(p.account.name) +
+        accountLabel(p.account) +
         ' on ' +
         (p.host.alias ?? 'this machine') +
         '. ' +
@@ -1138,7 +1148,7 @@ export class DashboardController {
       title: label,
       description:
         'Claude ' +
-        accountLabel(target.account.name) +
+        accountLabel(target.account) +
         ' on ' +
         (target.host.alias ?? 'this machine') +
         '.',
@@ -1215,7 +1225,7 @@ export class DashboardController {
       title: label,
       description:
         'Claude ' +
-        accountLabel(entry.account.name) +
+        accountLabel(entry.account) +
         ' on ' +
         (entry.host.alias ?? 'this machine') +
         '. ' +
@@ -1329,7 +1339,7 @@ export class DashboardController {
       entries.map((p) => ({
         value: accountKey(p),
         label:
-          accountLabel(p.account.name) +
+          accountLabel(p.account) +
           ' · ' +
           p.host.label +
           (p.account.usage?.fiveHour
@@ -1382,7 +1392,7 @@ export class DashboardController {
       return ready.map((p) =>
         btn(
           'desktop:' + p.account.name,
-          'Open desktop app' + (ready.length > 1 ? ' · ' + p.account.name : ''),
+          'Open desktop app' + (ready.length > 1 ? ' · ' + accountLabel(p.account) : ''),
           () => this.run({ kind: 'desktop', tool: p.account.tool, account: p.account.name }, [p]),
         ),
       );
@@ -1391,7 +1401,8 @@ export class DashboardController {
     if (e.kind === 'host') {
       const h = e.host,
         out: Control[] = [];
-      if (h.status) out.push(btn('add', 'Add profile', () => this.addAccount(h.alias, '', true)));
+      if (h.status)
+        out.push(btn('add', 'Add profile', () => this.addAccount(h.alias, false, true)));
       if (h.alias && (h.state === 'sign_in_needed' || h.state === 'unreachable'))
         out.push(
           btn('connect', 'Reconnect', () => this.run({ kind: 'connect-host', host: h.alias! })),
@@ -1460,7 +1471,16 @@ export class DashboardController {
     const out = [
       btn('sessions', 'Sessions', () => this.viewSessions(p)),
       btn('login', a.auth === 'signed_in' ? 'Sign in to CLI again' : 'Sign in to CLI', () =>
-        this.run({ kind: 'login', tool: a.tool, account: a.name, host: p.host.alias }, [p]),
+        this.run(
+          {
+            kind: 'login',
+            tool: a.tool,
+            account: a.name,
+            email: verifiedIdentity(p) ?? a.email,
+            host: p.host.alias,
+          },
+          [p],
+        ),
       ),
     ];
     if (a.tool === 'claude' && a.rcConsent === false && !a.changePending)
@@ -1475,11 +1495,17 @@ export class DashboardController {
           this.confirm(
             'Restart Codex app-server',
             'Restart Codex ' +
-              a.name +
+              accountLabel(a) +
               ' on ' +
               p.host.label +
               '? Active Codex connections may be interrupted.',
-            { kind: 'restart-codex', account: a.name, host: p.host.alias, expectedProcess },
+            {
+              kind: 'restart-codex',
+              account: a.name,
+              label: accountLabel(a),
+              host: p.host.alias,
+              expectedProcess,
+            },
             [p],
           ),
         ),
@@ -1509,7 +1535,7 @@ export class DashboardController {
                 'Sign out and remove ' +
                   title(a.tool) +
                   ' ' +
-                  a.name +
+                  accountLabel(a) +
                   ' from ' +
                   p.host.label +
                   '?',
@@ -1713,7 +1739,10 @@ export class DashboardController {
           'Dojo shows your Claude and Codex accounts, usage and sessions across your machines.',
         rows: [
           { label: 'Account', value: 'One Claude or Codex sign-in, like you@work.com.' },
-          { label: 'Profile', value: 'An account saved on one machine. main is the default.' },
+          {
+            label: 'Profile',
+            value: 'One account on one machine. Your existing sign-in is the default.',
+          },
           { label: 'Host', value: 'Another machine you reach over SSH.' },
         ],
       });
@@ -1744,14 +1773,13 @@ export class DashboardController {
           label: title(a.tool),
           value:
             state(a) +
-            ' · saved as ' +
-            a.name +
+            (a.name === 'main' ? ' · default' : '') +
             (a.rcConsent === false ? ' · Remote Control off' : ''),
           tone: a.auth === 'signed_in' && a.rcConsent !== false ? undefined : 'warn',
         })),
         note: waiting
           ? 'Enable Remote Control to reach Claude ' +
-            waiting.account.name +
+            accountLabel(waiting.account) +
             ' from your phone or browser.'
           : found.length
             ? 'Have another sign-in, like work and personal? Choose Add account.'
@@ -1766,7 +1794,7 @@ export class DashboardController {
           : this.button(
               'guide:action',
               'Add account',
-              () => this.guideAction(() => this.addAccount(undefined, found.length ? '' : 'main')),
+              () => this.guideAction(() => this.addAccount(undefined, !found.length)),
               found.length ? undefined : 'accent',
             ),
       });
@@ -1828,7 +1856,7 @@ export class DashboardController {
           ? problems.map((problem, index) => {
               const id = 'panel:problem:' + index;
               const owner = problem.entry
-                ? title(problem.entry.account.tool) + ' ' + problem.entry.account.name
+                ? title(problem.entry.account.tool) + ' ' + accountLabel(problem.entry.account)
                 : undefined;
               const label = [problem.source, owner, problem.host?.label]
                 .filter(Boolean)
@@ -1860,8 +1888,7 @@ export class DashboardController {
       return {
         kind,
         title: 'Remote Control projects',
-        subtitle:
-          target && 'Claude ' + accountLabel(target.account.name) + ' · ' + target.host.label,
+        subtitle: target && 'Claude ' + accountLabel(target.account) + ' · ' + target.host.label,
         fields: [
           ...(projects && !observed
             ? [{ label: 'Daemon offline', value: 'Server states unreported.' }]
@@ -1922,7 +1949,7 @@ export class DashboardController {
       return {
         kind,
         title: 'Pair a device',
-        subtitle: 'Codex ' + pair.entry.account.name + ' · ' + pair.entry.host.label,
+        subtitle: 'Codex ' + accountLabel(pair.entry.account) + ' · ' + pair.entry.host.label,
         description: code
           ? code.qr
             ? 'Scan this code with the ChatGPT app.'
@@ -2145,7 +2172,7 @@ export class DashboardController {
               : errors.length
                 ? errors.join(' ')
                 : this.filter
-                  ? 'No sessions for ' + this.filter.name + '.'
+                  ? 'No sessions for ' + this.filterLabel() + '.'
                   : 'No sessions yet. Run Claude or Codex to start one.'
             : this.page === 'hosts'
               ? 'No hosts yet. Press a to connect one over SSH.'

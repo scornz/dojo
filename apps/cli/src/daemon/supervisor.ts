@@ -23,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { accountPaths, accountSchema, readConfig, type Account } from '../accounts/config.ts';
 import { ClaudeRefresh, expiryWarning } from '../accounts/expiry.ts';
+import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { ProfileMismatch, readAccountIdentity, readClaudeLogin } from '../accounts/identity.ts';
 import type { Context } from '../core/context.ts';
 import { writeJson } from '../core/files.ts';
@@ -534,17 +535,22 @@ export class Supervisor {
         (account.email && account.email.toLowerCase() !== email)
       ) {
         if (child || account.tool === 'claude') await this.stop(account);
+        const mismatch = email && account.email;
         this.rows.set(id, {
           ...account,
           ...timing,
+          // Someone signed this profile in to another account outside dojo.
+          warning: mismatch
+            ? `${accountLabel(account)}: signed in as ${email} instead. Run ${loginCommand(account)}.`
+            : timing.warning,
           ...(account.tool === 'claude' && {
             rcProjects: projectFolders(account, hostFolder).map((p) => ({
               ...p,
               state: 'stopped' as const,
             })),
           }),
-          auth: email && account.email ? 'identity_mismatch' : 'signed_out',
-          server: { state: email && account.email ? 'identity_mismatch' : 'signed_out' },
+          auth: mismatch ? 'identity_mismatch' : 'signed_out',
+          server: { state: mismatch ? 'identity_mismatch' : 'signed_out' },
         });
         this.next.set(id, Date.now() + 60_000);
         return;
@@ -589,7 +595,7 @@ export class Supervisor {
           )
         ).map((p) =>
           p.state === 'stopped'
-            ? { ...p, state: 'unavailable' as const, message: remoteControlApproval(account.name) }
+            ? { ...p, state: 'unavailable' as const, message: remoteControlApproval(account) }
             : p,
         );
         this.ctx.signal.throwIfAborted();

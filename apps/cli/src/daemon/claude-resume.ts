@@ -89,7 +89,10 @@ const unsaved = new Set<string>();
 const unsavedKey = (a: Account, folder: string) => a.name + '\0' + folder;
 export const resumeWarning = (a: Account, folder: string) =>
   unsaved.has(unsavedKey(a, folder))
-    ? a.name + ' won’t keep its sessions across restarts in ' + folder + '.'
+    ? (a.email ?? (a.name === 'main' ? 'The default account' : a.name)) +
+      ' won’t keep its sessions across restarts in ' +
+      folder +
+      '.'
     : undefined;
 export const forgetResume = (a: Account, folder: string) => unsaved.delete(unsavedKey(a, folder));
 

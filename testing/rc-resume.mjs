@@ -180,9 +180,15 @@ try {
     return row?.warning && row;
   }, 'the warning');
   assert.equal(warned.state, 'running');
-  assert.equal(warned.warning, 'work won’t keep its sessions across restarts in ' + repo + '.');
+  assert.equal(
+    warned.warning,
+    'work@x.invalid won’t keep its sessions across restarts in ' + repo + '.',
+  );
   assert.equal((await server('main')).warning, undefined);
-  assert.match((await dojo('status')).stdout, /! work won’t keep its sessions across restarts/);
+  assert.match(
+    (await dojo('status')).stdout,
+    /! work@x.invalid won’t keep its sessions across restarts/,
+  );
   assert.match((await dojo('rc', 'list', '--account', 'work')).stdout, /won’t keep its sessions/);
   console.log(
     'PASS a server whose record is missing still runs, and status says it may not resume',

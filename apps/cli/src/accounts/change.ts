@@ -1,29 +1,41 @@
 import { installUsageHook } from '../usage/install.ts';
+import { lstat } from 'node:fs/promises';
+import { createInterface } from 'node:readline/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { daemonPaths } from '../daemon/state.ts';
 import { Supervisor, type DaemonStatus } from '../daemon/supervisor.ts';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createContext, type Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonRequest } from '../daemon/control.ts';
 import { offerRemoteControl } from '../daemon/claude-projects.ts';
 import { startInstalledDaemon } from '../daemon/install.ts';
 import {
-  accountNameSchema,
+  accountPaths,
   adoptMain,
   editConfig,
   readConfig,
   toolSchema,
   type Account,
+  type Tool,
 } from './config.ts';
 import { readAccountIdentity } from './identity.ts';
 import { checkProfileRoot, prepareProfile, profileExists, removeProfile } from './layout.ts';
+import { saveLogin } from './login-backup.ts';
+import { accountArgument, accountLabel, findAccount, loginCommand } from './naming.ts';
 import { pairAccount } from './pairing.ts';
 import { loginProvider, logoutProvider, providerLoginArgs } from './provider.ts';
 
-type Action = 'add' | 'login' | 'remove';
 const same = (a: Account, b: Account) => a.tool === b.tool && a.name === b.name;
 const normalized = (email: string) => email.trim().toLowerCase();
+const provider = (tool: Tool) => (tool === 'claude' ? 'Claude' : 'Codex');
+
+export function parseTool(command: string, tool?: string): Tool {
+  const parsed = toolSchema.safeParse(tool);
+  if (!parsed.success)
+    throw new Error(`Name the tool: dojo ${command} claude or dojo ${command} codex.`);
+  return parsed.data;
+}
 
 async function ifRunning(
   context: Context,
@@ -86,154 +98,303 @@ async function stopForChange(ctx: Context, account: Account): Promise<void> {
   }
 }
 
-class IdentityConflict extends Error {}
+async function lockChanges(context: Context) {
+  const release = await acquireLock(join(context.paths.config, 'account-changes.lock'));
+  if (!release) throw new Error('Another account change is in progress. Retry after it finishes.');
+  return release;
+}
 
-async function checkIdentity(context: Context, account: Account, email: string): Promise<void> {
-  if (account.email && normalized(account.email) !== normalized(email))
-    throw new IdentityConflict(
-      'Sign-in did not match the email recorded for ' + account.tool + ' ' + account.name + '.',
+// The account folder is named before sign-in and never renamed: on macOS, Claude ties its
+// Keychain entry to the folder path.
+async function nextAccount(context: Context, tool: Tool): Promise<Account> {
+  const { accounts } = await readConfig(context);
+  for (let n = 2; ; n++) {
+    const account: Account = { tool, name: 'account-' + n };
+    const folder = dirname(accountPaths(context, account).config);
+    const taken = await lstat(folder).then(
+      () => true,
+      () => false,
     );
-  for (const other of (await readConfig(context)).accounts) {
-    if (other.tool !== account.tool || same(other, account)) continue;
-    const known = other.email ?? (await readAccountIdentity(context, other));
-    if (known && normalized(known) === normalized(email))
-      throw new IdentityConflict(
-        'This login already belongs to ' + other.tool + ' ' + other.name + '.',
-      );
+    if (!taken && !accounts.some((a) => same(a, account))) return account;
   }
 }
 
-export async function changeAccount(
-  context: Context,
-  action: Action,
-  tool: string,
-  name: string,
-  followUps = true,
-): Promise<void> {
-  const target: Account = { tool: toolSchema.parse(tool), name: accountNameSchema.parse(name) };
-  if (action === 'remove' && name === 'main')
-    throw new Error(
-      `The main account cannot be removed. It is this machine’s default ${target.tool} profile (~/.${target.tool}).`,
-    );
-  await checkProfileRoot(context, target);
-  const release = await acquireLock(join(context.paths.config, 'account-changes.lock'));
-  if (!release) throw new Error('Another account change is in progress. Retry after it finishes.');
-  let pair: Account | undefined;
-  let relayReady = false;
+async function signedInEmail(context: Context, account: Account): Promise<string> {
+  const email = await readAccountIdentity(context, account);
+  if (!email)
+    throw new Error('The provider did not confirm a signed-in subscription account with an email.');
+  return email;
+}
+
+// Another account on this machine that is signed in as this email.
+async function owner(context: Context, account: Account, email: string) {
+  for (const other of (await readConfig(context)).accounts) {
+    if (other.tool !== account.tool || same(other, account)) continue;
+    const known = other.email ?? (await readAccountIdentity(context, other).catch(() => undefined));
+    if (known && normalized(known) === normalized(email)) return { ...other, email: known };
+  }
+}
+
+async function activate(context: Context, account: Account): Promise<boolean> {
+  if (account.tool === 'claude') {
+    try {
+      await installUsageHook(context);
+    } catch {
+      context.stderr('Claude usage status-line setup could not be completed.');
+    }
+    await offerRemoteControl(context, account);
+  }
+  // A daemon the user runs themselves may be stopped. Sign-in still finishes.
+  const started = await startInstalledDaemon(context, false);
+  const status = started.daemon
+    ? ((await daemonRequest(context, 'reconcile', {
+        tool: account.tool,
+        name: account.name,
+      })) as DaemonStatus)
+    : started;
+  const row = status.accounts.find((a) => same(a, account));
+  return (
+    row?.server.relay === 'connected' ||
+    (row?.server.relay === undefined &&
+      row?.server.state === 'running' &&
+      !!row.server.environmentId)
+  );
+}
+
+function pairingAfter(context: Context, account: Account, relayReady: boolean, wanted: boolean) {
+  if (
+    account.tool !== 'codex' ||
+    !wanted ||
+    context.json ||
+    !process.stdin.isTTY ||
+    !process.stderr.isTTY
+  )
+    return;
+  if (relayReady) return account;
+  context.stderr(
+    'Optional device pairing skipped: the Codex relay is not connected. Check dojo status, then run dojo pair codex ' +
+      accountArgument(account) +
+      ' --device phone if you want to pair.',
+  );
+}
+
+async function pair(context: Context, account: Account | undefined): Promise<void> {
+  if (!account) return;
   try {
-    if (action !== 'remove') await adoptMain(context);
-    const existing = (await readConfig(context)).accounts.find((a) => same(a, target));
-    if (!existing && action === 'login')
-      throw new Error('Unknown account. Run dojo add ' + tool + ' ' + name + '.');
-    if (action === 'remove') {
-      const present = await profileExists(context, target);
-      if (!existing && !present) {
-        context.stdout(
-          context.json
-            ? JSON.stringify({ tool, name, removed: false })
-            : tool + ' ' + name + ' is already absent.',
+    await pairAccount(context, account);
+  } catch {
+    context.signal.throwIfAborted();
+    context.stderr(
+      'Sign-in is complete. Optional Codex pairing is unavailable. Check dojo status and retry with dojo pair codex ' +
+        accountArgument(account) +
+        ' --device phone when the relay is connected.',
+    );
+  }
+}
+
+export async function addAccount(context: Context, tool: Tool, pairDevices = true): Promise<void> {
+  const release = await lockChanges(context);
+  let pairing: Account | undefined;
+  try {
+    await adoptMain(context);
+    const account = await nextAccount(context, tool);
+    await checkProfileRoot(context, account);
+    const argv = await providerLoginArgs(context, account);
+    let accepted = false;
+    try {
+      await prepareProfile(context, account);
+      await loginProvider(context, account, argv);
+      const email = await signedInEmail(context, account);
+      const other = await owner(context, account, email);
+      if (other)
+        throw new Error(
+          `${email} is already on this machine. To sign it in again, run ${loginCommand(other)}.`,
         );
-        return;
-      }
-      await stopForChange(context, existing ?? target);
-      const loggedOut = !present || (await logoutProvider(context, target));
-      await removeProfile(context, target);
       await editConfig(context, (config) => {
-        config.accounts = config.accounts.filter((a) => !same(a, target));
+        config.accounts.push({ ...account, email });
       });
-      await ifRunning(context, 'reconcile');
-      if (!loggedOut)
-        context.stderr('Removed the local account. Provider sign-out could not be confirmed.');
+      accepted = true;
+      account.email = email;
+      const relayReady = await activate(context, account);
       context.stdout(
         context.json
-          ? JSON.stringify({ tool, name, removed: true })
-          : 'Removed ' + tool + ' ' + name + '.',
+          ? JSON.stringify({ tool, name: account.name, email })
+          : `Added ${provider(tool)} account ${email}.`,
       );
-      return;
-    }
-    const account = existing ?? target;
-    await prepareProfile(context, account);
-    let email = action === 'login' ? undefined : await readAccountIdentity(context, account);
-    const needsLogin = action === 'login' || !email;
-    const providerCommand = needsLogin ? await providerLoginArgs(context, account) : undefined;
-    if (needsLogin && existing) await stopForChange(context, account);
-    try {
-      if (providerCommand) {
-        await loginProvider(context, account, providerCommand);
-        email = await readAccountIdentity(context, account);
-      }
-      if (!email)
-        throw new Error(
-          'The provider did not confirm a signed-in subscription account with an email.',
-        );
-      await checkIdentity(context, account, email);
-      if (!account.email || needsLogin || account.changePending) {
-        const confirmedEmail = email;
-        await editConfig(context, (config) => {
-          const record = config.accounts.find((a) => same(a, target));
-          if (record) {
-            record.email = confirmedEmail;
-            delete record.changePending;
-          } else config.accounts.push({ ...target, email: confirmedEmail });
-        });
-      }
-      if (account.tool === 'claude') {
-        try {
-          await installUsageHook(context);
-        } catch {
-          context.stderr('Claude usage status-line setup could not be completed.');
-        }
-        await offerRemoteControl(context, account, followUps);
-      }
-      const started = await startInstalledDaemon(context, false);
-      const status = started.daemon
-        ? ((await daemonRequest(context, 'reconcile', { tool, name })) as DaemonStatus)
-        : started;
-      const row = status.accounts.find((a) => same(a, account));
-      relayReady =
-        row?.server.relay === 'connected' ||
-        (row?.server.relay === undefined &&
-          row?.server.state === 'running' &&
-          !!row.server.environmentId);
+      pairing = pairingAfter(context, account, relayReady, pairDevices);
     } catch (error) {
-      const cleanup = cleanupContext(context);
-      if (error instanceof IdentityConflict && needsLogin) await logoutProvider(cleanup, account);
-      if (existing) await restorePause(cleanup, existing);
+      // Every added account has an email, so a sign-in that did not finish leaves nothing behind.
+      if (!accepted) {
+        const cleanup = cleanupContext(context);
+        await logoutProvider(cleanup, account);
+        await removeProfile(cleanup, account).catch(() => {});
+      }
       throw error;
-    }
-    context.stdout(
-      context.json
-        ? JSON.stringify({ tool, name, email })
-        : tool + ' ' + name + ' is signed in as ' + email + '.',
-    );
-    if (
-      tool === 'codex' &&
-      followUps &&
-      !context.json &&
-      process.stdin.isTTY &&
-      process.stderr.isTTY
-    ) {
-      if (relayReady) pair = { ...account, email };
-      else
-        context.stderr(
-          'Optional device pairing skipped: the Codex relay is not connected. Check dojo status, then rerun dojo add codex ' +
-            name +
-            ' if you want to pair.',
-        );
     }
   } finally {
     await release();
   }
-  if (pair) {
+  await pair(context, pairing);
+}
+
+class Rejected extends Error {
+  constructor(
+    readonly reason: string,
+    readonly next = '',
+  ) {
+    super(reason);
+  }
+}
+
+async function confirmSwitch(context: Context, current: string, email: string): Promise<boolean> {
+  const reader = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await reader.question(
+      `The default account is ${current}. Make ${email} the default instead? ${current} will no longer be signed in on this machine. [y/N] `,
+      { signal: AbortSignal.any([context.signal, AbortSignal.timeout(60_000)]) },
+    );
+    return /^y(es)?$/i.test(answer.trim());
+  } catch {
+    context.signal.throwIfAborted();
+    return false;
+  } finally {
+    reader.close();
+  }
+}
+
+// Throws Rejected when this sign-in must not replace the account's own.
+async function checkLogin(context: Context, account: Account, email: string, yes: boolean) {
+  const other = await owner(context, account, email);
+  if (other)
+    throw new Rejected(
+      `${email} is already on this machine.`,
+      `To sign it in again, run ${loginCommand(other)}.`,
+    );
+  const expected = account.email;
+  if (!expected || normalized(expected) === normalized(email)) return;
+  const wrong = `You signed in as ${email}, not ${expected}.`;
+  if (account.name !== 'main')
+    throw new Rejected(wrong, `To add ${email}, run dojo add ${account.tool}.`);
+  if (yes) return;
+  if (!context.json && process.stdin.isTTY && process.stderr.isTTY) {
+    if (!(await confirmSwitch(context, expected, email))) throw new Rejected(wrong);
+  } else
+    throw new Rejected(
+      wrong,
+      `To make ${email} the default, run dojo login ${account.tool} --yes.`,
+    );
+}
+
+// Puts the account's previous sign-in back after a rejected or failed one, and says where that
+// leaves the account.
+async function putBack(
+  context: Context,
+  account: Account,
+  before: string | undefined,
+  restore: () => Promise<void>,
+) {
+  const who =
+    account.email ?? before ?? (account.name === 'main' ? 'The default account' : 'This account');
+  const current = () => readAccountIdentity(context, account).catch(() => null);
+  let now = await current();
+  if (now !== before) {
     try {
-      await pairAccount(context, pair);
+      await restore();
     } catch {
       context.signal.throwIfAborted();
-      context.stderr(
-        'Sign-in is complete. Optional Codex pairing is unavailable. Check dojo status and retry dojo add codex ' +
-          name +
-          ' when the relay is connected.',
-      );
     }
+    now = await current();
+  }
+  if (now === before)
+    return {
+      changed: false,
+      text: before ? `${before} is unchanged.` : `${who} is still signed out.`,
+    };
+  await logoutProvider(context, account);
+  return {
+    changed: true,
+    text: `${who} is now signed out. Run ${loginCommand(account)} to sign it in again.`,
+  };
+}
+
+export async function loginAccount(
+  context: Context,
+  tool: Tool,
+  query = 'main',
+  options: { pair?: boolean; yes?: boolean } = {},
+): Promise<void> {
+  const release = await lockChanges(context);
+  let pairing: Account | undefined;
+  try {
+    await adoptMain(context);
+    const account = await findAccount(context, query, tool);
+    await prepareProfile(context, account);
+    const argv = await providerLoginArgs(context, account);
+    const before = await readAccountIdentity(context, account).catch(() => undefined);
+    const restore = await saveLogin(context, account);
+    await stopForChange(context, account);
+    let accepted = false;
+    try {
+      await loginProvider(context, account, argv);
+      const email = await signedInEmail(context, account);
+      await checkLogin(context, account, email, options.yes ?? false);
+      await editConfig(context, (config) => {
+        const record = config.accounts.find((a) => same(a, account));
+        if (record) {
+          record.email = email;
+          delete record.changePending;
+        }
+      });
+      accepted = true;
+      const signedIn = { ...account, email };
+      const relayReady = await activate(context, signedIn);
+      context.stdout(
+        context.json
+          ? JSON.stringify({ tool, name: account.name, email })
+          : `${provider(tool)} ${accountLabel(signedIn)} is signed in.`,
+      );
+      pairing = pairingAfter(context, signedIn, relayReady, options.pair !== false);
+    } catch (error) {
+      const cleanup = cleanupContext(context);
+      if (!accepted) {
+        const state = await putBack(cleanup, account, before, restore);
+        if (error instanceof Rejected)
+          error.message = [error.reason, state.text, error.next].filter(Boolean).join(' ');
+        else if (state.changed && error instanceof Error) error.message += ' ' + state.text;
+      }
+      await restorePause(cleanup, account);
+      throw error;
+    }
+  } finally {
+    await release();
+  }
+  await pair(context, pairing);
+}
+
+export async function removeAccount(context: Context, tool: Tool, query: string): Promise<void> {
+  const release = await lockChanges(context);
+  try {
+    const account = await findAccount(context, query, tool);
+    if (account.name === 'main')
+      throw new Error(
+        `The default ${provider(tool)} account cannot be removed. It is this machine’s own ~/.${tool} profile.`,
+      );
+    const present = await profileExists(context, account);
+    await stopForChange(context, account);
+    const loggedOut = !present || (await logoutProvider(context, account));
+    await removeProfile(context, account);
+    await editConfig(context, (config) => {
+      config.accounts = config.accounts.filter((a) => !same(a, account));
+    });
+    await ifRunning(context, 'reconcile');
+    if (!loggedOut)
+      context.stderr('Removed the local account. Provider sign-out could not be confirmed.');
+    context.stdout(
+      context.json
+        ? JSON.stringify({ tool, name: account.name, email: account.email, removed: true })
+        : `Removed ${provider(tool)} account ${accountLabel(account)}.`,
+    );
+  } finally {
+    await release();
   }
 }

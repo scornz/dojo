@@ -457,38 +457,36 @@ def run(binary):
             )
             term.pointer("studio", 64, roster=True)
             term.wait_text("work@example.invalid")
+            # The add form has no name field: dojo names the account by its email.
+            sheet = lambda: term.label("╭─ Add account")
             term.send(b"a")
-            term.wait_text("Account name")
-            term.send(b"\x1b[B\x1b[B\r")
+            term.until(sheet, "The add form did not open")
+            assert not term.label("Account name")
+            term.send(b"\x1b[B\r")
             term.until(
-                lambda: term.label("╭─ Host ") and not term.label("Account name"),
+                lambda: term.label("╭─ Host ") and not sheet(),
                 "Down from Provider did not open the Host picker",
             )
             term.send(b"\x1b")
-            term.wait_text("Account name")
+            term.until(sheet, "Escape did not return to the add form")
             term.send(b"\x1b[A\r")
             term.until(
-                lambda: not term.label("Account name") and term.label("╭─ Provider "),
+                lambda: not sheet() and term.label("╭─ Provider "),
                 "Up did not return to Provider",
             )
             term.send(b"\t\r")
             term.until(
-                lambda: (
-                    not term.label("Account name") and term.label("fixture · local")
-                ),
+                lambda: term.label("╭─ Host ") and term.label("fixture · local"),
                 "Tab was trapped in the open Provider picker",
             )
             term.send(b"\x1b")
-            term.wait_text("Account name")
+            term.until(sheet, "Escape did not return to the add form")
             term.click("Claude", True)
             term.wait_text("Codex")
             term.click("Codex", True)
-            term.wait_text("Account name")
-            term.click("e.g. work")
-            term.send(b"\x1b[200~bad name\x1b[201~\r")
-            term.wait_text("lowercase")
+            term.until(sheet, "Choosing a provider did not return to the add form")
             term.click("Cancel", True)
-            term.until(lambda: not term.label("Account name"), "Modal did not cancel")
+            term.until(lambda: not sheet(), "Modal did not cancel")
             term.resize(24, 80)
             term.wait_text("studio")
             term.send(b"1")
@@ -797,11 +795,11 @@ def first_run(binary):
             term.send(b"\x1b[C")
             term.wait_text("Accounts on this machine")
             term.click("Add account", last=True)
-            term.wait_text("Account name")
+            term.wait_text("╭─ Add account")
             assert not term.label("2 of 4")
             term.send(b"\x1b")
             term.wait_text("2 of 4")
-            assert not term.label("Account name")
+            assert not term.label("╭─ Add account")
             term.click("Next")
             term.wait_text("Other machines")
             term.wait_text("Connected")
@@ -899,7 +897,7 @@ def first_install_with_adopted_account(binary):
                     else:
                         term.wait_text("Welcome to Dojo")
                         term.send(b"\r")
-                        term.wait_text("Signed in as adopted@example.invalid · saved as main")
+                        term.wait_text("Signed in as adopted@example.invalid · default")
                         term.wait_text("Control off")
                         term.wait_text("Enable Remote Control")
                         term.send(b"\r")
@@ -1190,10 +1188,10 @@ else:
             term.wait_text("Signed in on")
             term.relation("projects-peer")
             term.wait_text("Accounts on this host")
-            term.wait_text("visitor")
-            term.click("visitor")
+            term.wait_text("Claude work@example.invalid")
+            term.click("Claude work@example.invalid")
             assert term.label("Accounts on this host") and not term.label("Signed in on")
-            term.relation("work@example.invalid", qualifier="Claude · main")
+            term.relation("work@example.invalid", qualifier="Claude · Default")
             term.wait_text("Signed in on")
             term.wait_text("projects-other")
             term.relation("projects-peer", manage=True)
@@ -1206,7 +1204,7 @@ else:
             term.click("projects-peer", roster=True)
             term.wait_text("Accounts on this host")
             term.relation(
-                "work@example.invalid", manage=True, qualifier="Claude · main"
+                "work@example.invalid", manage=True, qualifier="Claude · Default"
             )
             term.click("Remote Control projects")
             term.wait_text("/srv/primary")
@@ -1281,7 +1279,7 @@ else:
             term.send(b"3")
             term.wait_text("SSH hosts")
             term.click("projects-peer", roster=True)
-            term.relation("main", manage=True)
+            term.relation("Claude work@", manage=True, qualifier="Claude · Default")
             term.click("Remote Control projects")
             term.wait_text("Daemon offline")
             term.wait_text("/srv/new-primary")

@@ -198,9 +198,9 @@ try {
   await writeFile(join(peers, 'peer', 'status.json'), JSON.stringify(weekly));
   const weeklyText = (await run('status', '--all')).stdout;
   assert.match(weeklyText, /7d used/);
-  assert.match(weeklyText, /reader +100%/);
+  assert.match(weeklyText, /reader@example\.invalid +100%/i);
   assert.doesNotMatch(weeklyText, /5h used|balance unreported|weekly reported/);
-  assert.match(weeklyText, /^  reader · Workspace credits · Available$/m);
+  assert.match(weeklyText, /^  reader@example\.invalid · Workspace credits · Available$/im);
   assert.doesNotMatch(weeklyText, / on peer/);
   assert.match(weeklyText, /7,237\.75 used \/ 20,000 limit · 64% remaining/);
   assert.match(weeklyText, /Monthly credit reset/);
@@ -223,10 +223,10 @@ try {
   const partialText = (await run('status', '--all')).stdout;
   assert.match(
     partialText,
-    /peer · reader · Relay · Unavailable · Enable \(-32600\).*state database/,
+    /peer · reader@example\.invalid · Relay · Unavailable · Enable \(-32600\).*state database/,
   );
-  assert.match(partialText, /peer · reader · Sessions · This Codex version/);
-  assert.doesNotMatch(partialText, /fresh · reader · (Relay|Sessions) ·|reader@example\.invalid/);
+  assert.match(partialText, /peer · reader@example\.invalid · Sessions · This Codex version/);
+  assert.doesNotMatch(partialText, /fresh · reader@example\.invalid · (Relay|Sessions) ·/i);
   assert.equal(
     partial.servers.find((s) => s.host === 'peer').server.relayIssue.reason,
     'state_database',
@@ -249,7 +249,7 @@ try {
 
   const beforeInvalid = await stamps();
   await assert.rejects(run('remove', 'claude', 'unknown', '--host', 'commands'), /unknown option/);
-  await assert.rejects(run('add', 'claude', 'bad name', '--host', 'commands'));
+  await assert.rejects(run('add', 'claude', 'extra', '--host', 'commands'), /too many arguments/);
   assert.deepEqual(await stamps(), beforeInvalid);
   await seedVersion(
     'commands',
@@ -264,15 +264,14 @@ try {
     run('--json', 'login', 'claude', 'absent', '--host', 'commands'),
     (error) => {
       assert.equal(error.code, 1);
-      assert.match(error.stderr, /Unknown account/);
+      assert.match(error.stderr, /No Claude account matches absent\./);
       return true;
     },
   );
   const remoteHome = join(peers, 'commands');
-  const remoteProfile = join(remoteHome, '.dojo', 'claude');
-  await mkdir(remoteProfile, { recursive: true });
-  await symlink(remoteHome, join(remoteProfile, 'blocked'));
-  await assert.rejects(run('add', 'claude', 'blocked', '--host', 'commands'), (error) => {
+  await mkdir(join(remoteHome, '.dojo'), { recursive: true });
+  await symlink(remoteHome, join(remoteHome, '.dojo', 'claude'));
+  await assert.rejects(run('add', 'claude', '--host', 'commands'), (error) => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /private account directory/);
     return true;

@@ -10,6 +10,7 @@ import {
   type ProjectSettings,
 } from '../accounts/config.ts';
 import { readClaudeLogin } from '../accounts/identity.ts';
+import { accountArgument, accountLabel } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { createInterface } from 'node:readline/promises';
@@ -51,8 +52,11 @@ const projectMessages = {
 // A short form of the notice Claude shows before it first enables Remote Control.
 export const remoteControlNotice =
   'Use this account’s sessions from the Claude app or claude.ai/code while they run on this machine.';
-export const remoteControlApproval = (name: string) =>
-  'Remote Control needs your approval. Run dojo rc enable --account ' + name + '.';
+// The default account needs no --account.
+const rcEnable = (account: Account) =>
+  'dojo rc enable' + (account.name === 'main' ? '' : ' --account ' + accountArgument(account));
+export const remoteControlApproval = (account: Account) =>
+  'Remote Control needs your approval. Run ' + rcEnable(account) + '.';
 export async function askYes(context: Context, question: string): Promise<boolean> {
   const reader = createInterface({ input: process.stdin, output: process.stderr });
   try {
@@ -394,14 +398,14 @@ export async function editProjectSettings(
 
 // Asks after sign-in in place of Claude's own first-run question, which a background server
 // cannot answer.
-export async function offerRemoteControl(context: Context, account: Account, ask: boolean) {
+export async function offerRemoteControl(context: Context, account: Account) {
   if (await hasRemoteControlConsent(context, account)) return;
-  const question = remoteControlNotice + ' Enable Remote Control for Claude ' + account.name + '?';
+  const question =
+    remoteControlNotice + ' Enable Remote Control for Claude ' + accountLabel(account) + '?';
   if (
-    ask &&
     !context.json &&
     process.stdin.isTTY &&
-    process.stderr.isTTY &&
+    process.stdout.isTTY &&
     (await askYes(context, question).catch(() => {
       context.signal.throwIfAborted();
       return false;
@@ -410,9 +414,9 @@ export async function offerRemoteControl(context: Context, account: Account, ask
     return recordRemoteControlConsent(context, account);
   context.stderr(
     'Remote Control is off for Claude ' +
-      account.name +
-      '. Run dojo rc enable --account ' +
-      account.name +
+      accountLabel(account) +
+      '. Run ' +
+      rcEnable(account) +
       ' to turn it on.',
   );
 }

@@ -24,6 +24,8 @@ const env = {
   PATH: commands + ':/usr/bin:/bin',
   DOJO_NO_UPDATE: '1',
   DOJO_TMUX_SOCKET: 'dojo-daemon-' + process.pid,
+  // The stand-in Keychain files items under the user name, which bun and node look up differently.
+  USER: 'dojo-fixture',
   DOJO_TEST_ONLY: '1',
   ANTHROPIC_API_KEY: 'fixture-only',
   OPENAI_API_KEY: 'fixture-only',
@@ -93,6 +95,16 @@ try {
       '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(fixture) + ' ' + tool + ' "$@"\n',
       { mode: 0o755 },
     );
+  // Keeps the real macOS Keychain out of reach.
+  await writeFile(
+    join(commands, 'security'),
+    '#!/bin/sh\nexec ' +
+      quote(process.execPath) +
+      ' ' +
+      quote(resolve('testing/fixtures/security.mjs')) +
+      ' "$@"\n',
+    { mode: 0o755 },
+  );
   await configure(profiles);
   await writeFile(
     join(profiles[0].dir, 'fixture-native-usage'),

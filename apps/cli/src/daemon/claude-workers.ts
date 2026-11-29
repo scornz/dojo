@@ -50,7 +50,7 @@ async function exitReason(record: string, a: Account): Promise<string> {
   const output = await readFile(logFile(record), 'utf8').catch(() => '');
   const tail = stripVTControlCharacters(output.slice(-4096));
   // Claude asks this on a server's first start, and no one can answer a background server.
-  if (tail.includes('Enable Remote Control?')) return remoteControlApproval(a.name);
+  if (tail.includes('Enable Remote Control?')) return remoteControlApproval(a);
   const last = tail
     .split('\n')
     .map((line) => line.trim())

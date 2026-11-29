@@ -5,6 +5,7 @@ import type { DesktopSelectors } from '../core/darwin-process.ts';
 import { z } from 'zod';
 import { accountPaths, readConfig, type Account, type Tool } from '../accounts/config.ts';
 import { checkProfileRoot } from '../accounts/layout.ts';
+import { loginCommand } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 
 export const bundles = { claude: 'com.anthropic.claudefordesktop', codex: 'com.openai.codex' };
@@ -98,13 +99,7 @@ async function profileIssue(c: Context, a: Account): Promise<string | undefined>
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
       return 'The named account directory is unsafe. Check its ownership and permissions before opening it.';
-    return (
-      'The registered provider profile is missing. Run dojo login ' +
-      a.tool +
-      ' ' +
-      a.name +
-      ', then refresh.'
-    );
+    return 'The registered provider profile is missing. Run ' + loginCommand(a) + ', then refresh.';
   }
   try {
     const meta = await lstat(accountPaths(c, a).desktop);

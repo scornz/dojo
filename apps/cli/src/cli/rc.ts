@@ -10,6 +10,7 @@ import {
   spawnModes,
   type ProjectSettings,
 } from '../accounts/config.ts';
+import { accountLabel, findAccount } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { guardAlternateService, productId } from '../core/product.ts';
 import { daemonStatus } from '../daemon/control.ts';
@@ -42,6 +43,7 @@ const planSchema = z.object({
 });
 const listSchema = z.object({
   account: accountNameSchema,
+  email: z.string().optional(),
   daemon: z.enum(['online', 'offline', 'unverified']),
   projects: z.array(
     z.object({
@@ -91,8 +93,10 @@ export async function checkDashboardRcFolder(
   target: Target,
   signal?: AbortSignal,
 ): Promise<z.infer<typeof planSchema>> {
-  const account = accountNameSchema.parse(target.account);
   const c = signal ? { ...context, signal: AbortSignal.any([context.signal, signal]) } : context;
+  const account = target.host
+    ? target.account
+    : (await findAccount(c, target.account, 'claude')).name;
   const result = target.host
     ? await onPeer(c, target.host, [
         target.action,
@@ -111,20 +115,17 @@ export async function checkDashboardRcFolder(
 async function list(context: Context, account: string, host?: string) {
   if (host) return listSchema.parse(await onPeer(context, host, ['list', '--account', account]));
   const config = await readConfig(context);
-  const selected = config.accounts.find((a) => a.name === account && a.tool === 'claude');
-  if (!selected)
-    throw new ProjectError('This Claude account is not registered on the selected machine.');
+  const selected = await findAccount(context, account, 'claude');
   const snapshot = await daemonStatus(context);
-  const current =
-    snapshot.daemon?.product === productId
-      ? snapshot.accounts.find((a) => a.tool === 'claude' && a.name === account)?.rcProjects
-      : undefined;
+  const row = snapshot.accounts.find((a) => a.tool === 'claude' && a.name === selected.name);
+  const current = snapshot.daemon?.product === productId ? row?.rcProjects : undefined;
   const inherited =
     current && !selected.rc?.primary
       ? await realpath(config.hostFolder).catch(() => undefined)
       : undefined;
   return listSchema.parse({
-    account,
+    account: selected.name,
+    email: row?.email ?? selected.email,
     daemon: !snapshot.daemon
       ? 'offline'
       : snapshot.daemon.product === productId
@@ -227,7 +228,8 @@ async function saveSettings(
       ]),
     );
   await guardAlternateService(context);
-  return editProjectSettings(context, account, folder, settings, reset);
+  const { name } = await findAccount(context, account, 'claude');
+  return editProjectSettings(context, name, folder, settings, reset);
 }
 const savedText = (saved: z.infer<typeof savedSchema>) =>
   'Saved ' +
@@ -241,10 +243,7 @@ function settingOptions(command: Command) {
     .option('--name <name>', 'Name for the server’s sessions')
     .option('--capacity <n>', 'Most sessions at once (not with --spawn session)');
 }
-const accountOption = () =>
-  new Option('--account <name>', 'Registered Claude account')
-    .default('main')
-    .argParser((v) => accountNameSchema.parse(v));
+const accountOption = () => new Option('--account <email>', 'Claude account').default('main');
 export function registerRc(program: Command, context: Context) {
   const rc = program
     .command('rc')
@@ -255,7 +254,12 @@ export function registerRc(program: Command, context: Context) {
     .addOption(hostOption())
     .option('--yes', 'Enable without prompting')
     .action(async (o: { account: string; host?: string; yes?: boolean }) => {
-      const where = 'Claude ' + o.account + ' on ' + safeDisplay(o.host ?? hostname());
+      const account = o.host ? undefined : await findAccount(context, o.account, 'claude');
+      const where =
+        'Claude ' +
+        (account?.email ?? (account?.name === 'main' ? 'default account' : o.account)) +
+        ' on ' +
+        safeDisplay(o.host ?? hostname());
       if (!o.yes) {
         interactive(
           context,
@@ -269,7 +273,7 @@ export function registerRc(program: Command, context: Context) {
         }
       }
       if (o.host) await onPeer(context, o.host, ['enable', '--account', o.account, '--yes']);
-      else await enableRemoteControl(context, o.account);
+      else await enableRemoteControl(context, account!.name);
       context.stdout(
         context.json
           ? JSON.stringify({ account: o.account, enabled: true })
@@ -288,7 +292,7 @@ export function registerRc(program: Command, context: Context) {
       }
       context.stdout(
         'Claude ' +
-          o.account +
+          accountLabel({ name: report.account, email: report.email }) +
           ' on ' +
           safeDisplay(o.host ?? hostname()) +
           ' · daemon ' +
@@ -353,9 +357,12 @@ export function registerRc(program: Command, context: Context) {
             expectedProjects?: string;
           },
         ) => {
+          const account = o.host
+            ? o.account
+            : (await findAccount(context, o.account, 'claude')).name;
           const settings = chosenSettings(o);
           const plan = await checkDashboardRcFolder(context, {
-            account: o.account,
+            account,
             host: o.host,
             action,
             folder,
@@ -410,7 +417,7 @@ export function registerRc(program: Command, context: Context) {
             await guardAlternateService(context);
             await editClaudeProjects(
               context,
-              o.account,
+              account,
               action,
               plan.folder,
               plan.expectedProjects,

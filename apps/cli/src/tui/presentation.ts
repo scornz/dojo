@@ -1,5 +1,6 @@
 import { relayDiagnostic, sessionDiagnostic } from '../daemon/diagnostics.ts';
 import type { Tool } from '../accounts/config.ts';
+import { accountLabel } from '../accounts/naming.ts';
 import {
   billingDetails,
   usageHint,
@@ -62,7 +63,7 @@ export function sessionGaps(
       .map(
         (entry) =>
           'Codex ' +
-          entry.account +
+          sessionAccount(host, entry.tool, entry.account) +
           ' on ' +
           host.label +
           ' · ' +
@@ -96,8 +97,12 @@ function accountState(account: AccountStatus): string {
   return state;
 }
 
-export function accountLabel(name: string): string {
-  return name === 'main' ? 'main · Default profile' : name;
+// Sessions name their account by its internal id. Show the account's email instead.
+function sessionAccount(host: Machine, tool: string, name?: string): string {
+  if (!name) return 'Shared history';
+  return accountLabel(
+    host.status?.accounts.find((a) => a.tool === tool && a.name === name) ?? { name },
+  );
 }
 
 function profileFields({ account, host }: Placement, desktopPlatform: boolean): Metric[] {
@@ -319,11 +324,7 @@ function identityUsage(entries: Placement[]): { fields: Metric[]; meters: Metric
   return {
     meters: quotas(sample),
     fields: [
-      ...reading(
-        source.p.account.tool,
-        sample,
-        source.p.host.label + ' / ' + source.p.account.name,
-      ),
+      ...reading(source.p.account.tool, sample, source.p.host.label),
       ...(gateway
         ? [{ label: 'Gateway spend', value: 'View the host profile for its gateway budget.' }]
         : []),
@@ -346,7 +347,7 @@ export function profileItem(p: Placement, desktopPlatform = process.platform ===
   return {
     row: {
       id: accountKey(p),
-      title: a.name,
+      title: a.email ?? (a.name === 'main' ? 'signed out' : accountLabel(a)),
       defaultProfile: a.name === 'main',
       tool: a.tool,
       subtitle: p.host.label,
@@ -356,7 +357,7 @@ export function profileItem(p: Placement, desktopPlatform = process.platform ===
     },
     entity: { kind: 'account', entry: p, peers: [p] },
     detail: {
-      title: accountLabel(a.name),
+      title: accountLabel(a),
       subtitle: provider + ' · ' + p.host.label,
       fields: [
         ...(online && a.warning
@@ -499,15 +500,14 @@ export function accountItems(
           id: id('session', entry.host.alias ?? null, r.tool, r.account ?? null, r.id, entry.live),
           title,
           tool: r.tool,
-          subtitle:
-            (r.account ? accountLabel(r.account) : 'Shared history') + ' · ' + entry.host.label,
+          subtitle: sessionAccount(entry.host, r.tool, r.account) + ' · ' + entry.host.label,
           badge: indicator,
           tone: rowTone,
         },
         entity: { kind: 'session', entry },
         detail: {
           title,
-          subtitle: r.tool + ' · ' + (r.account ? accountLabel(r.account) : 'Shared history'),
+          subtitle: r.tool + ' · ' + sessionAccount(entry.host, r.tool, r.account),
           fields: [
             {
               label: 'Status',

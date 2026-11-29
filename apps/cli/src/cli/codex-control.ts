@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Option, type Command } from 'commander';
 import { hostname } from 'node:os';
-import { accountNameSchema } from '../accounts/config.ts';
+import { accountLabel, matchAccount } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { daemonRequest, daemonStatus } from '../daemon/control.ts';
 import type { DaemonStatus } from '../daemon/supervisor.ts';
@@ -62,7 +62,8 @@ export function registerCodexRestart(daemon: Command, c: Context) {
         opts: { yes?: boolean; host?: string; expectedProcess?: string },
       ) => {
         if (tool !== 'codex') throw new Error('Account restart is supported for Codex.');
-        const account = accountNameSchema.parse(name);
+        let account = name,
+          label = name;
         let expected = opts.expectedProcess;
         if (expected !== undefined && !revision.test(expected))
           throw new Error('Invalid process revision.');
@@ -79,8 +80,9 @@ export function registerCodexRestart(daemon: Command, c: Context) {
               throw new Error('Could not read the remote Dojo daemon. Check the registered host.');
             snapshot = parsePeerStatus(peer.stdout);
           } else snapshot = await daemonStatus(c);
-          const entry = snapshot.accounts.find((a) => a.tool === 'codex' && a.name === account);
-          if (!entry) throw new Error('Unknown Codex account ' + account + '.');
+          const entry = matchAccount(snapshot.accounts, name, 'codex');
+          account = entry.name;
+          label = accountLabel(entry);
           if (!entry.server.restartToken)
             throw new Error(
               entry.server.restartHint ??
@@ -93,7 +95,7 @@ export function registerCodexRestart(daemon: Command, c: Context) {
             !opts.yes &&
             !(await confirmRestart(
               c,
-              account,
+              label,
               opts.host ?? hostname(),
               entry.server.providerVersion,
               entry.server.restartVersion,
@@ -129,7 +131,7 @@ export function registerCodexRestart(daemon: Command, c: Context) {
           } catch {
             throw new Error('The peer could not verify its serving Codex version after restart.');
           }
-          c.stdout(c.json ? JSON.stringify(result) : restartSummary(account, result));
+          c.stdout(c.json ? JSON.stringify(result) : restartSummary(label, result));
           return;
         }
         const result = restartResultSchema.parse(
@@ -139,7 +141,7 @@ export function registerCodexRestart(daemon: Command, c: Context) {
             expectedProcess: expected,
           }),
         );
-        c.stdout(c.json ? JSON.stringify(result) : restartSummary(account, result));
+        c.stdout(c.json ? JSON.stringify(result) : restartSummary(label, result));
       },
     );
 }
@@ -153,7 +155,7 @@ export function registerPairDevice(program: Command, c: Context) {
       const scoped = { ...c, signal: AbortSignal.any([c.signal, AbortSignal.timeout(12000)]) };
       try {
         const value = await localPairingCode(scoped, {
-          account: accountNameSchema.parse(name),
+          account: name,
           device: pairDeviceSchema.parse(kind),
         });
         c.stdout(JSON.stringify({ ok: true, value }));
@@ -177,7 +179,7 @@ export function registerPairDevice(program: Command, c: Context) {
         if (tool !== 'codex') throw new Error('Device pairing is available for Codex.');
         if (c.json || !process.stdin.isTTY || !process.stdout.isTTY)
           throw new Error('Pairing codes require an interactive terminal or the dashboard.');
-        const account = accountNameSchema.parse(name),
+        const account = name,
           answer = await requestDashboardPairing(c, {
             account,
             device: opts.device,

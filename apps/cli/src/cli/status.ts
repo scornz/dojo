@@ -19,6 +19,7 @@ import {
 } from '../usage/display.ts';
 import type { UsageReading } from '../usage/reading.ts';
 import { statusAll, type CombinedStatus } from '../hosts/status.ts';
+import { accountArgument, accountLabel, loginCommand } from '../accounts/naming.ts';
 
 type Quota = 'fiveHour' | 'sevenDay';
 function formatUsageWindow(usage: UsageReading | undefined, key: Quota, showReset: boolean) {
@@ -63,6 +64,11 @@ function appendDiagnostics(
     if (project.pending) lines.push('  ' + scope + ' · ' + project.folder + ' · ' + pendingNotice);
 }
 
+// Who a sign-in warning is about, for an account that may have no email yet.
+function subject(account: AccountStatus): string {
+  return account.email ?? (account.name === 'main' ? 'The default account' : account.name);
+}
+
 export function formatStatus(status: DaemonStatus): string[] {
   const lines = [status.host + ' · daemon ' + (status.daemon ? 'running' : 'stopped')];
   for (const tool of ['claude', 'codex']) {
@@ -79,7 +85,7 @@ export function formatStatus(status: DaemonStatus): string[] {
       ],
       ...accounts.map((a) => {
         return [
-          profileLabel(a.name),
+          accountLabel(a),
           ...quotas.map(([, key, reset]) => formatUsageWindow(a.usage, key, reset)),
           formatUsageReading(a.usage),
           a.server.state.replaceAll('_', ' '),
@@ -89,27 +95,24 @@ export function formatStatus(status: DaemonStatus): string[] {
     ];
     lines.push('', ...align(rows));
     for (const a of accounts) {
+      const label = accountLabel(a);
       for (const item of billingDetails(a.tool, a.usage))
-        lines.push('  ' + a.name + ' · ' + item.label + ' · ' + item.value);
+        lines.push('  ' + label + ' · ' + item.label + ' · ' + item.value);
       if (a.server.state === 'signed_out')
-        lines.push('! ' + a.name + ' is signed out. Run dojo login ' + tool + ' ' + a.name + '.');
+        lines.push('! ' + subject(a) + ' is signed out. Run ' + loginCommand(a) + '.');
       else if (a.warning) lines.push('! ' + a.warning);
-      appendDiagnostics(lines, a.name, a);
+      appendDiagnostics(lines, label, a);
       for (const p of a.rcProjects ?? []) if (p.warning) lines.push('! ' + p.warning);
       const hint = usageHint(
         a,
         Boolean(status.daemon),
-        'Run dojo usage refresh claude ' + a.name + '.',
+        'Run dojo usage refresh claude ' + accountArgument(a) + '.',
       );
-      if (hint) lines.push('  ' + a.name + ' · ' + hint);
+      if (hint) lines.push('  ' + label + ' · ' + hint);
     }
   }
   if (status.accounts.length === 0) lines.push('No accounts on this machine.');
   return lines;
-}
-
-function profileLabel(name: string): string {
-  return name === 'main' ? 'main · Default profile' : name;
 }
 
 function align(rows: string[][]): string[] {
@@ -143,17 +146,18 @@ function formatAllStatus(status: CombinedStatus): string[] {
           'Sessions',
         ],
         ...accounts.map((account) => [
-          account.servers.every((s) => s.name === account.name)
-            ? profileLabel(account.name)
-            : account.name,
+          accountLabel({
+            name: account.servers.every((s) => s.name === 'main') ? 'main' : account.name,
+            email: account.email,
+          }),
           ...quotas.map(([, key, reset]) => formatUsageWindow(account.usage, key, reset)),
           formatUsageReading(account.usage),
           account.servers
             .map((entry) =>
               [
                 entry.host,
-                ...(account.servers.some((s) => s.name !== account.name)
-                  ? [profileLabel(entry.name)]
+                ...(entry.name === 'main' && account.servers.some((s) => s.name !== 'main')
+                  ? ['default']
                   : []),
                 entry.server.state.replaceAll('_', ' '),
               ].join(' · '),
@@ -165,26 +169,27 @@ function formatAllStatus(status: CombinedStatus): string[] {
     );
     for (const a of accounts)
       for (const item of billingDetails(a.tool, a.usage))
-        lines.push('  ' + a.name + ' · ' + item.label + ' · ' + item.value);
+        lines.push('  ' + (a.email ?? a.name) + ' · ' + item.label + ' · ' + item.value);
   }
   for (const [index, host] of status.hosts.entries()) {
     if (!('status' in host)) continue;
     const suffix = index === 0 ? '' : ' --host ' + host.host;
     for (const account of host.status.accounts) {
-      const login = `dojo login ${account.tool} ${account.name}`;
+      const login = loginCommand(account);
+      const label = accountLabel(account);
       if (account.server.state === 'signed_out')
-        lines.push(`! ${host.host} · ${account.name} is signed out. Run ${login}${suffix}.`);
+        lines.push(`! ${host.host} · ${subject(account)} is signed out. Run ${login}${suffix}.`);
       else if (typeof account.warning === 'string')
         lines.push(`! ${host.host} · ${account.warning.replace(login, login + suffix)}`);
       const hint = usageHint(
         account,
         Boolean(host.status.daemon),
-        index === 0 ? 'Run dojo usage refresh claude ' + account.name + '.' : undefined,
+        index === 0 ? 'Run dojo usage refresh claude ' + accountArgument(account) + '.' : undefined,
       );
-      if (hint) lines.push('  ' + host.host + ' · ' + account.name + ' · ' + hint);
+      if (hint) lines.push('  ' + host.host + ' · ' + label + ' · ' + hint);
       appendDiagnostics(
         lines,
-        host.host + ' · ' + account.name,
+        host.host + ' · ' + label,
         account,
         index === 0 ? undefined : host.host,
       );

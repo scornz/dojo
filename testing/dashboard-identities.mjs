@@ -108,10 +108,7 @@ assert.deepEqual(
   claude.row.metrics.map((m) => [m.label, m.value]),
   [['7d used', '0%']],
 );
-assert.match(
-  claude.detail.fields.find((m) => m.label === 'Usage reading').value,
-  /peer-two \/ main/,
-);
+assert.match(claude.detail.fields.find((m) => m.label === 'Usage reading').value, /peer-two$/);
 assert.ok(!claude.detail.fields.some((m) => m.label.includes('USD')));
 assert.equal(claude.entity.entries.length, 3);
 assert.deepEqual(
@@ -119,7 +116,7 @@ assert.deepEqual(
   claude.entity.entries.map(accountKey),
 );
 const localProfile = profileItem(claude.entity.entries[0]);
-assert.equal(localProfile.detail.title, 'main · Default profile');
+assert.equal(localProfile.detail.title, claudeA.email + ' · default');
 assert.ok(localProfile.detail.fields.some((m) => m.label.includes('USD')));
 assert.equal(codex.row.subtitle, 'Signed in on 2 hosts');
 const field = (item, label) => item.detail.fields.find((m) => m.label === label)?.value;
@@ -130,7 +127,7 @@ assert.deepEqual(
 assert.equal(codex.row.badge, undefined);
 assert.equal(field(codex, 'Workspace'), 'Second workspace');
 assert.equal(field(codex, 'Workspace credits'), '5 credits');
-assert.match(field(codex, 'Usage reading'), /peer-one \/ studio/);
+assert.match(field(codex, 'Usage reading'), /peer-one$/);
 assert.deepEqual(
   codex.entity.entries.map((p) => field(profileItem(p), 'Workspace credits')),
   ['70 credits', '5 credits'],
@@ -148,7 +145,7 @@ assert.deepEqual(
 assert.equal(picked.detail.fields.find((m) => m.label === 'Workspace credits').value, '70 credits');
 assert.match(
   picked.detail.fields.find((m) => m.label === 'Usage reading').value,
-  /laptop · local \/ main/,
+  /laptop · local$/,
 );
 const stale = overview({
   ...data,
@@ -275,7 +272,7 @@ try {
   c.input({ text: 'k' });
   const local = placements(machines(mac))[0];
   press(c, 'detail:profile:' + accountKey(local));
-  assert.equal(c.model().detail.title, 'main · Default profile');
+  assert.equal(c.model().detail.title, claudeA.email + ' · default');
   assert.ok(labels(c).includes('Open desktop app'));
 } finally {
   Object.defineProperty(process, 'platform', platform);

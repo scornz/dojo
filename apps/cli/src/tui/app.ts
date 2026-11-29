@@ -480,7 +480,7 @@ export async function runTui(context: Context): Promise<void> {
       action.kind === 'add-host'
         ? (action.mode === 'connect' ? 'Connecting to ' : 'Adding ') + action.host + '…'
         : action.kind === 'restart-codex'
-          ? 'Restarting Codex ' + action.account + '…'
+          ? 'Restarting Codex ' + (action.label ?? action.account) + '…'
           : 'expectedProjects' in action
             ? 'Updating projects…'
             : undefined;
