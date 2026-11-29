@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const defaultRepository = readFileSync('apps/cli/src/core/releases.ts', 'utf8').match(
@@ -45,7 +44,7 @@ if (identity.product !== 'dojo' || identity.version !== version || identity.stag
     'The compiled executable does not match this product, version and release stage.',
   );
 const prerelease = releaseStage === 'prerelease';
-let manifest = {
+const manifest = {
   schema: 1,
   product: 'dojo',
   stage: releaseStage,
@@ -63,11 +62,29 @@ for (const target of targets) {
     .replaceAll(`@${key}_SIZE@`, String(assets[target].size));
 }
 writeFileSync('dist/install.sh', installer, { mode: 0o755 });
-const writeManifest = () =>
-  writeFileSync('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
-writeManifest();
+writeFileSync('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
+// The draft's starting notes: the commits since the last tag, grouped by Conventional Commit type.
+// AGENTS.md says how to turn them into the final notes.
+function draftNotes() {
+  const git = (...args) => spawnSync('git', args, { encoding: 'utf8' }).stdout?.trim() ?? '';
+  const previous = git('describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD^');
+  const subjects = git('log', '--format=%s', previous ? `${previous}..HEAD` : 'HEAD');
+  const groups = { Features: [], Fixes: [], Other: [] };
+  for (const subject of subjects.split('\n').filter(Boolean)) {
+    const [, type, text] = /^(\w+)(?:\([^)]*\))?!?: (.+)$/.exec(subject) ?? [];
+    if (type === 'feat' || type === 'fix')
+      groups[type === 'feat' ? 'Features' : 'Fixes'].push(text[0].toUpperCase() + text.slice(1));
+    else groups.Other.push(subject);
+  }
+  const sections = Object.entries(groups)
+    .filter(([, lines]) => lines.length)
+    .map(([title, lines]) => `### ${title}\n\n${lines.map((line) => `- ${line}`).join('\n')}\n`);
+  const header = `## dojo ${version}\n\nOne or two sentences on what this release does.\n`;
+  return [header, ...sections].join('\n');
+}
+writeFileSync('dist/release-notes.md', draftNotes());
 if (process.argv.includes('--prepare-only')) {
-  console.log(`Prepared Dojo ${version} manifest and GitHub release installer.`);
+  console.log(`Prepared Dojo ${version} manifest, GitHub release installer and draft notes.`);
   process.exit(0);
 }
 function gh(args) {
@@ -94,7 +111,7 @@ const existing = gh([
   '--repo',
   repository,
   '--json',
-  'assets,isDraft,isPrerelease',
+  'isDraft,isPrerelease',
 ]);
 let release;
 if (existing.status === 0) release = JSON.parse(existing.stdout);
@@ -112,96 +129,34 @@ if (latest.status === 0) {
     throw new Error(`Refusing to publish ${tag}: latest is already ${previous}.`);
 } else if (!/release not found|404|Not Found/i.test(latest.stderr))
   throw new Error(latest.stderr.trim());
-const names = [...targets.map((target) => `dojo-${target}`), 'manifest.json', 'install.sh'];
-const downloads = mkdtempSync(join(tmpdir(), 'dojo-publish-'));
-try {
-  if (release) {
-    if (release.isPrerelease !== prerelease)
-      throw new Error('A release with a different release stage already uses this tag.');
-    const present = new Set(release.assets.map((asset) => asset.name));
-    for (const name of names.filter((name) => present.has(name))) {
-      checked([
-        'release',
-        'download',
-        tag,
-        '--repo',
-        repository,
-        '--pattern',
-        name,
-        '--dir',
-        downloads,
-      ]);
-      if (name === 'manifest.json') {
-        const previous = JSON.parse(readFileSync(join(downloads, name), 'utf8'));
-        if (
-          previous.product !== manifest.product ||
-          previous.stage !== manifest.stage ||
-          previous.version !== version ||
-          JSON.stringify(previous.assets) !== JSON.stringify(assets)
-        )
-          throw new Error(
-            `Version ${version} already contains different artifacts. Bump the version.`,
-          );
-        manifest = previous;
-        writeManifest();
-      }
-      if (digest(readFileSync(join(downloads, name))) !== digest(readFileSync(`dist/${name}`)))
-        throw new Error(
-          `Immutable asset ${tag}/${name} already contains different bytes. Bump the version.`,
-        );
-    }
-    const missing = names.filter((name) => !present.has(name));
-    if (!release.isDraft && missing.length)
-      throw new Error(
-        `Published release ${tag} is incomplete. Bump the version; published assets are immutable.`,
-      );
-    if (!release.isDraft) {
-      console.log(`Dojo ${version} is already published; no artifacts changed.`);
-    }
-    if (missing.length)
-      checked([
-        'release',
-        'upload',
-        tag,
-        '--repo',
-        repository,
-        ...missing.map((name) => `dist/${name}`),
-      ]);
-  } else {
-    writeFileSync(
-      'dist/release-notes.md',
-      `Dojo CLI ${version}.\n\nInstall with \`curl -fsSL https://github.com/${repository}/releases/latest/download/install.sh | sh\`, \`brew install scornz/tap/dojo\` or \`npm install -g @scornz/dojo\`.\n`,
-    );
-    checked([
-      'release',
-      'create',
-      tag,
-      '--repo',
-      repository,
-      '--verify-tag',
-      '--draft',
-      ...(prerelease ? ['--prerelease'] : []),
-      '--title',
-      `Dojo ${version}`,
-      '--notes-file',
-      'dist/release-notes.md',
-      ...names.map((name) => `dist/${name}`),
-    ]);
-  }
-  if (!release || release.isDraft) {
-    checked([
-      'release',
-      'edit',
-      tag,
-      '--repo',
-      repository,
-      '--draft=false',
-      prerelease ? '--latest=false' : '--latest',
-    ]);
-    console.log(
-      `Published Dojo ${version} to https://github.com/${repository}/releases/tag/${tag}.`,
-    );
-  }
-} finally {
-  rmSync(downloads, { recursive: true, force: true });
+const files = [
+  ...targets.map((target) => `dist/dojo-${target}`),
+  'dist/manifest.json',
+  'dist/install.sh',
+];
+if (release) {
+  if (!release.isDraft)
+    throw new Error(`Dojo ${version} is already published. Bump the version to release again.`);
+  if (release.isPrerelease !== prerelease)
+    throw new Error('A draft with a different release stage already uses this tag.');
+  // Nobody can download a draft's assets, so a re-run replaces them and keeps the notes.
+  checked(['release', 'upload', tag, '--repo', repository, '--clobber', ...files]);
+  console.log(`Replaced the assets of the Dojo ${version} draft.`);
+} else {
+  checked([
+    'release',
+    'create',
+    tag,
+    '--repo',
+    repository,
+    '--verify-tag',
+    '--draft',
+    ...(prerelease ? ['--prerelease'] : []),
+    '--title',
+    tag,
+    '--notes-file',
+    'dist/release-notes.md',
+    ...files,
+  ]);
+  console.log(`Drafted Dojo ${version}. Edit its notes, then publish it.`);
 }

@@ -10,6 +10,7 @@ import {
   profileItem,
   verifiedIdentity,
 } from '../apps/cli/src/tui/presentation.ts';
+import { DashboardController } from '../apps/cli/src/tui/controller.ts';
 const now = Date.now(),
   time = (n) => new Date(now + n).toISOString(),
   mail = 'shared@example.invalid';
@@ -92,7 +93,7 @@ const data = {
     machine('peer-one', [claudeB, codexB, { ...claudeA, name: 'changing', changePending: true }]),
     machine('peer-two', [claudeC, account('codex', 'unconfirmed', mail, codexB.usage, 'unknown')]),
     machine('stopped', [claudeA], false),
-    { host: 'offline', error: 'Unavailable' },
+    { host: 'offline', state: 'unavailable', error: 'Dojo did not answer.' },
   ],
 };
 const overview = (input) => accountItems(input, null, 'overview', new Map());
@@ -121,27 +122,20 @@ const localProfile = profileItem(claude.entity.entries[0]);
 assert.equal(localProfile.detail.title, 'main · Default profile');
 assert.ok(localProfile.detail.fields.some((m) => m.label.includes('USD')));
 assert.equal(codex.row.subtitle, 'Signed in on 2 hosts');
-assert.deepEqual(codex.row.metrics, []);
-assert.match(codex.detail.fields[0].value, /workspace usage/i);
+const field = (item, label) => item.detail.fields.find((m) => m.label === label)?.value;
 assert.deepEqual(
-  codex.entity.entries.map(
-    (p) => profileItem(p).detail.fields.find((m) => m.label === 'Workspace credits').value,
-  ),
+  codex.row.metrics.map((m) => [m.label, m.value]),
+  [['7d used', '85%']],
+);
+assert.equal(codex.row.badge, undefined);
+assert.equal(field(codex, 'Workspace'), 'Second workspace');
+assert.equal(field(codex, 'Workspace credits'), '5 credits');
+assert.match(field(codex, 'Usage reading'), /peer-one \/ studio/);
+assert.deepEqual(
+  codex.entity.entries.map((p) => field(profileItem(p), 'Workspace credits')),
   ['70 credits', '5 credits'],
 );
-const sameDisplayName = {
-  ...data,
-  hosts: [
-    data.hosts[0],
-    machine('peer-one', [
-      { ...codexB, usage: { ...codexB.usage, workspaceName: 'First workspace' } },
-    ]),
-  ],
-};
-const sameName = overview(sameDisplayName).find((r) => r.row.tool === 'codex');
-assert.deepEqual(sameName.row.metrics, []);
-assert.equal(sameName.row.badge, 'Usage by profile');
-assert.ok(!sameName.detail.fields.some((f) => f.label === 'Workspace credits'));
+console.log('PASS the dashboard shows Codex usage per account from the freshest host');
 const oneObservation = {
   ...data,
   hosts: [data.hosts[0], machine('peer-one', [{ ...codexB, usage: undefined }])],
@@ -156,14 +150,17 @@ assert.match(
   picked.detail.fields.find((m) => m.label === 'Usage reading').value,
   /laptop · local \/ main/,
 );
-const missingWorkspace = {
+const stale = overview({
   ...data,
-  hosts: [
-    data.hosts[0],
-    machine('peer-one', [{ ...codexB, usage: { ...codexB.usage, workspaceName: undefined } }]),
-  ],
-};
-assert.deepEqual(overview(missingWorkspace).find((r) => r.row.tool === 'codex').row.metrics, []);
+  hosts: [machine('laptop', [{ ...claudeA, usage: usage('claude-status-line', 20, 1) }])],
+})[0];
+assert.deepEqual(
+  stale.row.metrics.map((m) => [m.value, m.tone]),
+  [['1%', 'muted']],
+);
+assert.match(field(stale, 'Usage reading'), /\(old\)/);
+assert.doesNotMatch(field(claude, 'Usage reading'), /\(old\)/);
+console.log('PASS readings older than 15 minutes look old in the dashboard');
 const slots = placements(machines(data));
 assert.ok(slots.some((p) => p.account.name === 'unused'));
 assert.equal(slots.filter((p) => verifiedIdentity(p)).length, 5);
@@ -187,12 +184,114 @@ const unavailableOnly = {
   hosts: [
     machine('laptop', [{ ...claudeA, auth: 'signed_out' }]),
     machine('peer-one', [claudeB], false),
-    { host: 'peer-two', error: 'Unavailable' },
+    { host: 'peer-two', state: 'unavailable', error: 'Dojo did not answer.' },
   ],
 };
 assert.equal(overview(unavailableOnly).length, 0);
 assert.equal(accountItems(unavailableOnly, null, 'hosts', new Map()).length, 3);
 assert.equal(placements(machines(unavailableOnly)).length, 2);
 console.log(
-  'PASS dashboard groups verified provider identities across host aliases and keeps workspace readings and unsigned profiles scoped',
+  'PASS dashboard groups verified provider identities across host aliases and keeps unsigned profiles scoped',
 );
+
+const reading = {
+  ...data,
+  hosts: [
+    ...data.hosts,
+    { host: 'later', state: 'connecting' },
+    {
+      host: 'locked',
+      state: 'sign_in_needed',
+      error: 'Sign-in needed. Run dojo host connect locked.',
+    },
+  ],
+};
+assert.equal(overview(reading)[0].row.subtitle, 'Signed in on 3 hosts · 1 connecting');
+assert.equal(metrics(reading, null).find((m) => m.id === 'summary:accounts').value, '2+');
+const roster = new Map(
+  accountItems(reading, null, 'hosts', new Map()).map((item) => [item.row.title, item.row]),
+);
+assert.deepEqual(
+  ['later', 'locked', 'offline'].map((host) => [roster.get(host).badge, roster.get(host).subtitle]),
+  [
+    ['connecting', 'SSH host'],
+    ['sign in needed', 'Sign-in needed. Run dojo host connect locked.'],
+    ['unavailable', 'Dojo did not answer.'],
+  ],
+);
+console.log(
+  'PASS dashboard marks hosts still connecting and keeps account counts open until every host answers',
+);
+
+const notInstalled = 'Codex is not installed for this Mac user. Install it, then refresh.';
+const mac = {
+  ...data,
+  hosts: [
+    machine('laptop', [
+      { ...claudeA, desktop: { available: true } },
+      { ...codexA, desktop: { available: false, reason: notInstalled } },
+    ]),
+    data.hosts[1],
+  ],
+};
+const executed = [];
+const dashboard = () => {
+  const noop = () => {};
+  const hooks = { paint: noop, refresh: noop, saveTheme: noop, saveReducedMotion: noop };
+  const c = new DashboardController(
+    { ...hooks, loadSessions: noop, quit: noop, execute: (a) => executed.push(a) },
+    false,
+    '/unused',
+  );
+  c.data = mac;
+  return c;
+};
+const press = (c, id) => {
+  c.model();
+  c.focus = id;
+  c.input({ key: 'enter' });
+};
+const labels = (c) => c.model().detail.actions.map((a) => a.label);
+const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+const runOn = (value) => Object.defineProperty(process, 'platform', { value });
+try {
+  runOn('linux');
+  assert.deepEqual(labels(dashboard()), []);
+  runOn('darwin');
+  const c = dashboard();
+  const [open] = c.model().detail.actions;
+  assert.equal(open.label, 'Open desktop app');
+  press(c, open.id);
+  assert.deepEqual(executed, [{ kind: 'desktop', tool: 'claude', account: 'main' }]);
+  c.input({ text: 'j' });
+  const codexDetail = c.model().detail;
+  assert.equal(codexDetail.title, mail);
+  assert.deepEqual(codexDetail.actions, []);
+  assert.deepEqual(codexDetail.fields.at(-1), {
+    label: 'Desktop',
+    value: notInstalled,
+    tone: 'warn',
+  });
+  c.input({ text: 'k' });
+  const local = placements(machines(mac))[0];
+  press(c, 'detail:profile:' + accountKey(local));
+  assert.equal(c.model().detail.title, 'main · Default profile');
+  assert.ok(labels(c).includes('Open desktop app'));
+} finally {
+  Object.defineProperty(process, 'platform', platform);
+}
+console.log(
+  'PASS overview accounts open the local desktop app on macOS, show why it is unavailable, and keep the profile button',
+);
+
+const hosts = dashboard();
+hosts.data = { ...reading, hosts: [reading.hosts[0], ...reading.hosts.slice(-2)] };
+hosts.page = 'hosts';
+hosts.model();
+hosts.input({ text: 'j' });
+assert.deepEqual(labels(hosts), ['Forget host']);
+hosts.input({ text: 'j' });
+assert.deepEqual(labels(hosts), ['Reconnect', 'Forget host']);
+press(hosts, 'detail:connect');
+assert.deepEqual(executed.at(-1), { kind: 'connect-host', host: 'locked' });
+console.log('PASS a host that needs sign-in offers Reconnect, which opens SSH in the terminal');

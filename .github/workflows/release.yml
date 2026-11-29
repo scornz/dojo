@@ -1,7 +1,16 @@
-name: Release
+# A v* tag on main runs CI, then drafts the GitHub release with the binaries, manifest.json,
+# install.sh and starting notes from the commits since the last tag. Publishing the draft starts this
+# workflow again, for the npm job alone. AGENTS.md has the steps.
+#
+# npm trusts this file, by its name, to publish the packages, so keep the name.
+name: release
 on:
   push:
     tags: ['v*']
+  # A release published by a person or with their gh login. One published with GITHUB_TOKEN starts
+  # no workflow.
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -11,15 +20,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate:
-    uses: ./.github/workflows/validate.yml
-  publish:
-    needs: validate
+  ci:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: draft
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
-      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +45,7 @@ jobs:
           pattern: dojo-*
           path: dist
           merge-multiple: true
-      - name: Publish verified release assets
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
           DOJO_RELEASE_REPOSITORY: ${{ github.repository }}
@@ -44,6 +55,32 @@ jobs:
           mkdir -p "$HOME"
           chmod +x dist/dojo-*
           node scripts/release.mjs
+
+  # Publishes the binaries from the published release, so npm gets the same bytes as GitHub.
+  npm:
+    name: npm
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download and check the release's binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          DOJO_NO_UPDATE: '1'
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'dojo-*' --dir dist
+          export HOME="$GITHUB_WORKSPACE/.sandbox/home"
+          mkdir -p "$HOME"
+          chmod +x dist/dojo-*
+          node scripts/release.mjs --prepare-only
       # npm trusted publishing signs in with GitHub's OIDC token, so there is no npm token. It needs
       # npm 11.5.1 or later, and Node 22 ships npm 10.
       - name: Publish npm packages

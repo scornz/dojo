@@ -6,10 +6,11 @@ import {
   formatPercent,
   hasEmptyQuotaInventory,
   formatUsageTime as date,
+  isOldReading,
   usageSourceLabel,
 } from '../usage/display.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
-import { accountObservation, type CombinedStatus } from '../hosts/status.ts';
+import { accountObservation, type CombinedStatus, type HostState } from '../hosts/status.ts';
 import type { SessionReport } from '../sessions/controller.ts';
 import type { UsageReading } from '../usage/reading.ts';
 import type { Detail, Metric, Page, ScreenRow, Tone } from './screen.ts';
@@ -19,6 +20,7 @@ export interface Machine {
   alias?: string;
   label: string;
   status?: DaemonStatus;
+  state?: HostState;
   error?: string;
 }
 export interface Placement {
@@ -78,12 +80,13 @@ export const tone = (s: string): Tone =>
           'waiting',
           'blocked',
           'connecting',
+          'sign_in_needed',
           'starting',
           'relay connecting',
           'relay unavailable',
         ].includes(s)
       ? 'warn'
-      : ['signed_out', 'identity_mismatch', 'unavailable', 'offline'].includes(s)
+      : ['signed_out', 'identity_mismatch', 'unavailable', 'unreachable', 'offline'].includes(s)
         ? 'bad'
         : 'muted';
 function accountState(account: AccountStatus): string {
@@ -158,6 +161,7 @@ function codexRuntime(account: AccountStatus): Metric[] {
 }
 
 function quotas(u?: UsageReading): Metric[] {
+  const old = u && isOldReading(u);
   return (
     [
       ['5h used', u?.fiveHour],
@@ -170,7 +174,7 @@ function quotas(u?: UsageReading): Metric[] {
             label,
             value: formatPercent(window.percent),
             percent: window.percent,
-            tone: window.percent >= 90 ? 'warn' : 'accent',
+            tone: old ? 'muted' : window.percent >= 90 ? 'warn' : 'accent',
           },
         ]
       : [],
@@ -215,7 +219,12 @@ function reading(
     ).flatMap(([label, t]) => (t ? [{ label, value: date(t) }] : [])),
     {
       label: 'Usage reading',
-      value: usageSourceLabel(u.source) + ' · ' + date(u.observedAt) + (host ? ' · ' + host : ''),
+      value:
+        usageSourceLabel(u.source) +
+        ' · ' +
+        date(u.observedAt) +
+        (isOldReading(u) ? ' (old)' : '') +
+        (host ? ' · ' + host : ''),
     },
     ...(hasEmptyQuotaInventory(u) ? [{ label: 'Quota windows', value: 'None reported' }] : []),
     ...billingDetails(tool, u),
@@ -226,7 +235,7 @@ export function machines(data?: CombinedStatus): Machine[] {
     data?.hosts.map((h, i) => ({
       alias: i ? h.host : undefined,
       label: i ? h.host : h.host + ' · local',
-      ...('status' in h ? { status: h.status } : { error: h.error }),
+      ...('status' in h ? { status: h.status } : { state: h.state, error: h.error }),
     })) ?? []
   );
 }
@@ -285,30 +294,13 @@ function measured(p: Placement): UsageReading | undefined {
     ? usage
     : undefined;
 }
-function identityUsage(entries: Placement[]): {
-  fields: Metric[];
-  meters: Metric[];
-  byProfile?: boolean;
-} {
+function identityUsage(entries: Placement[]): { fields: Metric[]; meters: Metric[] } {
   const observations = entries
     .flatMap((p) => {
       const usage = measured(p);
       return usage ? [{ p, usage }] : [];
     })
     .sort((a, b) => Date.parse(b.usage.observedAt) - Date.parse(a.usage.observedAt));
-  // A workspace display name is not a stable identifier across profile observations.
-  if (entries[0].account.tool === 'codex' && observations.length > 1) {
-    return {
-      fields: [
-        {
-          label: 'Usage by profile',
-          value: 'Select a host profile for its workspace usage and credits.',
-        },
-      ],
-      meters: [],
-      byProfile: true,
-    };
-  }
   // Keep one dated source. A credits-only response from another host must not replace a reported quota window.
   const source =
     observations.find(
@@ -407,14 +399,16 @@ export function accountItems(
     hosts = allHosts.filter((h) => scope === null || h.alias === scope);
   if (page === 'hosts')
     return allHosts.map((host) => {
-      const state = host.error ? 'offline' : host.status?.daemon ? 'running' : 'stopped';
+      const state = host.state ?? (host.status?.daemon ? 'running' : 'stopped');
       const count = host.status?.accounts.length ?? 0;
       return {
         row: {
           id: id('host', host.alias ?? null),
           title: host.label,
-          subtitle: host.error ?? count + (count === 1 ? ' profile' : ' profiles'),
-          badge: state,
+          subtitle: host.status
+            ? count + (count === 1 ? ' profile' : ' profiles')
+            : (host.error ?? 'SSH host'),
+          badge: words(state),
           tone: tone(state),
         },
         entity: { kind: 'host', host },
@@ -422,7 +416,9 @@ export function accountItems(
           title: host.label,
           subtitle: host.alias ? 'SSH host' : 'This machine',
           fields: [
-            { label: 'Daemon', value: state, tone: tone(state) },
+            host.state
+              ? { label: 'SSH', value: host.error ?? 'Connecting', tone: tone(state) }
+              : { label: 'Daemon', value: state, tone: tone(state) },
             ...(host.status?.daemon
               ? [{ label: 'Version', value: host.status.daemon.version }]
               : []),
@@ -430,7 +426,9 @@ export function accountItems(
         },
       };
     });
-  if (page === 'overview')
+  if (page === 'overview') {
+    const connecting = allHosts.filter((host) => host.state === 'connecting').length;
+    const pending = connecting ? ' · ' + connecting + ' connecting' : '';
     return [...identityGroups(placements(allHosts))]
       .sort(([left], [right]) => left.localeCompare(right))
       .filter(([, entries]) => scope === null || entries.some((p) => p.host.alias === scope))
@@ -439,26 +437,27 @@ export function accountItems(
         const email = verifiedIdentity(entries[0])!;
         const count = new Set(entries.map((p) => p.host.alias)).size;
         const provider = tool === 'claude' ? 'Claude' : 'Codex';
-        const { meters, fields, byProfile } = identityUsage(entries);
+        const { meters, fields } = identityUsage(entries);
         const warning = entries.some((p) => p.account.warning);
         return {
           row: {
             id: key,
             title: email,
             tool,
-            subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts'),
-            compactSubtitle: count + (count === 1 ? ' host' : ' hosts'),
-            ...(warning
-              ? { badge: 'attention', tone: 'warn' as const }
-              : byProfile
-                ? { badge: 'Usage by profile' }
-                : {}),
+            subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts') + pending,
+            compactSubtitle: count + (count === 1 ? ' host' : ' hosts') + pending,
+            ...(warning ? { badge: 'attention', tone: 'warn' as const } : {}),
             metrics: meters,
           },
           entity: { kind: 'group', entries },
-          detail: { title: email, subtitle: provider + ' account', fields },
+          detail: {
+            title: email,
+            subtitle: provider + ' account',
+            fields: [...fields, ...entries.flatMap(unavailableDesktop)],
+          },
         };
       });
+  }
   const entries = hosts
     .flatMap((host) => {
       const r = sessions.get(host.alias)?.report;
@@ -562,8 +561,13 @@ export function metrics(data: CombinedStatus, scope: Scope): Metric[] {
     const n = elements.reduce((v, c) => v + (c?.[key] ?? 0), 0);
     return missing ? (n ? n + '+' : '—') : String(n);
   };
+  const connecting = hosts.some((h) => h.state === 'connecting');
   return [
-    { id: 'summary:accounts', label: 'Accounts', value: String(accounts.size) },
+    {
+      id: 'summary:accounts',
+      label: 'Accounts',
+      value: connecting ? (accounts.size ? accounts.size + '+' : '—') : String(accounts.size),
+    },
     { id: 'summary:live', label: 'Live sessions', value: sum('live'), tone: 'good' },
     { id: 'summary:waiting', label: 'Waiting', value: sum('waiting'), tone: 'warn' },
     { id: 'summary:hosts', label: 'Hosts', value: String(hosts.length) },
