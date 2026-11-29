@@ -194,11 +194,12 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
   );
   await writeFile(config, (await readFile(config, 'utf8')) + '\n[updates]\nautomatic = false\n');
   await writeFile(ready, '');
-  // A terminal's environment, including a Claude Code session and provider keys dojo drops.
+  // A terminal's environment: a Claude Code setting it keeps, and session variables and provider
+  // keys it drops.
   const terminal = { ...env, PATH: join(home, '.local', 'bin') + ':' + env.PATH };
   delete terminal.DOJO_NO_UPDATE;
   Object.assign(terminal, {
-    FIXTURE_TERMINAL: 'from-terminal',
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '8192',
     CLAUDECODE: 'fixture-only',
     CLAUDE_CODE_SESSION_ID: 'fixture-only',
     CODEX_THREAD_ID: 'fixture-only',
@@ -235,7 +236,7 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
       await pause(100);
     }
     assert.equal(launch.pid, servers[name]);
-    assert.equal(launch.terminal, 'from-terminal');
+    assert.equal(launch.maxOutputTokens, '8192');
   }
   console.log(
     'PASS servers keep the terminal environment without session variables or provider keys',

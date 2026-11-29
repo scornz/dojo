@@ -30,7 +30,11 @@ const env = {
   // As if dojo were started from a Claude Code or Codex session.
   CLAUDECODE: 'fixture-only',
   CLAUDE_CODE_SESSION_ID: 'fixture-only',
+  CLAUDE_CODE_MESSAGING_TOKEN: 'fixture-only',
+  AI_AGENT: 'fixture-only',
   CODEX_THREAD_ID: 'fixture-only',
+  // A Claude Code setting the user chose, which reaches claude.
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: '4096',
 };
 const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
 const run = async (...args) =>
@@ -200,8 +204,11 @@ try {
   );
   for (const a of healthy.accounts.filter((a) => a.tool === 'codex'))
     assert.equal(a.server.environmentId, a.email);
-  const { cwd, pid } = JSON.parse(await readFile(join(profiles[0].dir, 'fixture-rc.json'), 'utf8'));
+  const { cwd, pid, maxOutputTokens } = JSON.parse(
+    await readFile(join(profiles[0].dir, 'fixture-rc.json'), 'utf8'),
+  );
   assert.equal(cwd, join(config, 'host'));
+  assert.equal(maxOutputTokens, '4096');
   process.kill(pid, 'SIGTERM');
   const restarted = await wait((s) =>
     s.accounts.some(
@@ -386,6 +393,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/claude-projects.mjs', native]],
   [process.execPath, ['testing/rc-consent.mjs', native]],
   [process.execPath, ['testing/manual-daemon.mjs', native]],
+  [process.execPath, ['testing/rc-settings.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/remote-sign-in.mjs', native]],
   [process.execPath, ['testing/tui-theme.mjs']],

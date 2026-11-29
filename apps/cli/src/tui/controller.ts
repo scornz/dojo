@@ -7,7 +7,7 @@ import type { CombinedStatus } from '../hosts/status.ts';
 import { accountNameSchema, type Tool } from '../accounts/config.ts';
 import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import type { DashboardAction } from './actions.ts';
-import { remoteControlNotice } from '../daemon/claude-projects.ts';
+import { describeSettings, pendingNotice, remoteControlNotice } from '../daemon/claude-projects.ts';
 import {
   accountItems,
   accountLabel,
@@ -1870,9 +1870,14 @@ export class DashboardController {
             (project): Metric => ({
               label:
                 (project.primary ? 'Primary' : 'Extra') + (observed ? ' · ' + project.state : ''),
-              value:
-                projectPath(project.folder) +
-                (observed && project.message ? ' · ' + project.message : ''),
+              value: [
+                projectPath(project.folder),
+                describeSettings(project.settings),
+                observed && project.message,
+                observed && project.pending && pendingNotice,
+              ]
+                .filter(Boolean)
+                .join(' · '),
               tone:
                 observed && project.state === 'running'
                   ? 'good'

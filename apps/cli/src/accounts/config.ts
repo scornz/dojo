@@ -9,6 +9,17 @@ import { acquireLock } from '../core/lock.ts';
 
 export const toolSchema = z.enum(['claude', 'codex']);
 export const accountNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+export const spawnModes = ['same-dir', 'worktree', 'session'] as const;
+// Options for one folder's Remote Control server. Unset options keep the defaults.
+export const projectSettingsSchema = z.object({
+  spawn: z.enum(spawnModes).optional(),
+  name: z
+    .string()
+    .regex(/^[^\p{Cc}]{1,64}$/u)
+    .optional(),
+  capacity: z.number().int().min(1).optional(),
+});
+export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 export const accountSchema = z.object({
   tool: toolSchema,
   name: accountNameSchema,
@@ -18,6 +29,7 @@ export const accountSchema = z.object({
     .object({
       primary: z.string().min(1).optional(),
       additional: z.array(z.string().min(1)).optional(),
+      settings: z.record(z.string().min(1), projectSettingsSchema).optional(),
     })
     .optional(),
 });
