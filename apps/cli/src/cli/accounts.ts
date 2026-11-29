@@ -15,7 +15,7 @@ export function registerAccountCommands(program: Command, context: Context): voi
     if (action !== 'remove')
       command
         .addOption(hostOption())
-        .option('--no-pair', 'Finish sign-in without optional Codex device pairing');
+        .option('--no-pair', 'Skip the optional device pairing and Remote Control questions');
     command.action(
       async (tool: string, name: string, options: { host?: string; pair?: boolean }) => {
         if (action !== 'remove' && options.host) {
