@@ -174,6 +174,18 @@ const guide = (step, extra = {}) => ({
     },
   },
 });
+// A step that fits keeps one blank row inside each edge and sits centered in the free rows.
+function hugs(frame, size) {
+  const lines = text(frame).split('\n');
+  const top = lines.findIndex((line) => line.includes('╭'));
+  const nav = find(frame, 'guide:next').y;
+  const blank = (y) => /^ *│ +│ *$/.test(lines[y]);
+  assert.ok(blank(top + 1) && !blank(top + 2), 'top padding at ' + size.width);
+  assert.ok(blank(nav - 1) && !blank(nav - 2), 'bottom padding at ' + size.width);
+  assert.match(lines[nav + 1], /╰/);
+  const below = size.height - 6 - nav;
+  assert.ok(below - (top - 2) === 0 || below - (top - 2) === 1, 'centered at ' + size.width);
+}
 for (const size of [
   { width: 100, height: 30 },
   { width: 80, height: 24 },
@@ -225,6 +237,10 @@ for (const size of [
     .split('\n')
     .some((line) => line.includes('Move') && line.includes('Go back'));
   assert.equal(paired, size.width >= 80);
+  if (size.height >= 24) {
+    for (const frame of [first, accounts, done]) hugs(frame, size);
+    assert.ok(find(accounts, 'guide:next').y < next.y, 'shorter step at ' + size.width);
+  }
 }
 const narrow = renderView(
   guide(2, {
@@ -246,4 +262,6 @@ for (const size of [
   { width: 108, height: 32 },
 ])
   assert.match(text(renderView(hosts, size)), /Press a to connect another machine over SSH\./);
-console.log('PASS Get started guide layout, logo frames and empty-page hints from 40x14 to 100x30');
+console.log(
+  'PASS Get started guide layout, logo frames, content-fit steps and empty-page hints from 40x14 to 100x30',
+);
