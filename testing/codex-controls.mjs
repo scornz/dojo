@@ -99,7 +99,7 @@ try {
   let initial = await ready((r) => by(r, 'main')?.restartToken && by(r, 'work')?.restartToken);
   let before = by(initial, 'main'),
     external = by(initial, 'work');
-  assert.match((await native('status')).stdout, /main · Default profile/);
+  assert.match((await native('status')).stdout, /^main@example\.invalid · default /m);
   assert.equal(initial.find((a) => a.name === 'main').name, 'main');
   assert.equal(before.management, 'dojo-direct');
   assert.equal(before.providerVersion, '0.144.3');

@@ -4,6 +4,7 @@ import { restartResultSchema, restartSummary } from '../daemon/codex-runtime.ts'
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accountNameSchema, type Tool, toolSchema } from '../accounts/config.ts';
+import { loginCommand } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { registeredLoginSession, runRegisteredOnHost, sshAlias } from '../hosts/remote.ts';
 
@@ -21,9 +22,17 @@ export type DashboardAction =
       host?: string;
       expectedProjects: string;
     }
-  | { kind: 'restart-codex'; account: string; host?: string; expectedProcess: string }
+  | {
+      kind: 'restart-codex';
+      account: string;
+      label?: string;
+      host?: string;
+      expectedProcess: string;
+    }
   | { kind: 'enable-rc'; account: string; host?: string }
-  | { kind: 'add-account' | 'login'; tool: Tool; account: string; host?: string }
+  // dojo picks a new account's id. It is filled in once the account is added.
+  | { kind: 'add-account'; tool: Tool; host?: string; account?: string }
+  | { kind: 'login'; tool: Tool; account: string; email?: string; host?: string }
   | { kind: 'remove-account' | 'desktop' | 'terminal'; tool: Tool; account: string }
   | {
       kind: 'add-host';
@@ -42,6 +51,19 @@ export type DashboardAction =
       folder?: string;
       host?: string;
     };
+
+export type SignInAction = Extract<DashboardAction, { kind: 'add-account' | 'login' }>;
+
+// The command a person can run in a terminal instead.
+export function signInCommand(action: SignInAction): string {
+  const words =
+    action.kind === 'add-account'
+      ? ['add', action.tool]
+      : loginCommand({ tool: action.tool, name: action.account, email: action.email })
+          .split(' ')
+          .slice(1);
+  return words.join(' ');
+}
 
 export function interactiveAction(action: DashboardAction): boolean {
   return action.kind === 'terminal' || action.kind === 'connect-host';
@@ -112,18 +134,13 @@ function command(action: DashboardAction): string[] {
       return ['host', 'remove', sshAlias(action.host)];
     case 'connect-host':
       return ['host', 'connect', sshAlias(action.host)];
+    // JSON output: the dashboard never answers questions a terminal would ask.
     case 'add-account':
+      return ['--json', 'add', action.tool];
     case 'login':
+      return ['--json', 'login', action.tool, action.account];
     case 'remove-account':
-      return [
-        action.kind === 'add-account'
-          ? 'add'
-          : action.kind === 'remove-account'
-            ? 'remove'
-            : 'login',
-        action.tool,
-        action.account,
-      ];
+      return ['remove', action.tool, action.account];
     case 'desktop':
     case 'terminal':
       if (action.kind === 'desktop' && process.platform !== 'darwin')
@@ -174,26 +191,17 @@ export async function runDashboardAction(
   }
   if (action.kind === 'add-account' || action.kind === 'login') {
     if (!auth) throw new Error('Sign-in needs an active dashboard dialog.');
-    const login = [...args, '--no-pair'];
     const session =
-      remote === undefined ? undefined : await registeredLoginSession(context, remote, login);
-    return runSignIn(
+      remote === undefined ? undefined : await registeredLoginSession(context, remote, args);
+    const name = await runSignIn(
       context,
       action.tool,
-      session?.argv ?? [...launcher, ...login],
+      session?.argv ?? [...launcher, ...args],
       auth,
-      session && {
-        marker: session.marker,
-        host: session.host,
-        command:
-          (action.kind === 'login' ? 'login' : 'add') +
-          ' ' +
-          action.tool +
-          ' ' +
-          action.account +
-          (action.tool === 'codex' ? ' --no-pair' : ''),
-      },
+      session && { marker: session.marker, host: session.host, command: signInCommand(action) },
     );
+    if (action.kind === 'add-account') action.account = name;
+    return;
   }
   const result =
     remote === undefined
@@ -230,7 +238,10 @@ export async function runDashboardAction(
   }
   if (action.kind === 'restart-codex') {
     try {
-      return restartSummary(action.account, restartResultSchema.parse(JSON.parse(result.stdout)));
+      return restartSummary(
+        action.label ?? action.account,
+        restartResultSchema.parse(JSON.parse(result.stdout)),
+      );
     } catch {
       throw new Error('The host could not verify its serving Codex version after restart.');
     }

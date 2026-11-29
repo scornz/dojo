@@ -2,7 +2,8 @@ import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import qr from 'qrcode';
 import { z } from 'zod';
-import { accountNameSchema, accountPaths, readConfig } from '../accounts/config.ts';
+import { accountPaths, readConfig } from '../accounts/config.ts';
+import { matchAccount } from './naming.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonStatus } from '../daemon/control.ts';
@@ -42,15 +43,20 @@ const phoneCode = z
   .regex(/^[\x21-\x7e]+$/);
 const wire = z.object({ code: z.string().min(1).max(512), expiresAt: z.number().int().positive() });
 export async function localPairingCode(c: Context, target: PairingTarget) {
-  const name = accountNameSchema.parse(target.account),
-    device = pairDeviceSchema.parse(target.device);
+  const device = pairDeviceSchema.parse(target.device);
   const unlock = await acquireLock(join(c.paths.config, 'account-changes.lock'));
   if (!unlock) throw new PairingIssue('busy');
   try {
+    let row;
+    try {
+      row = matchAccount((await daemonStatus(c)).accounts, target.account, 'codex');
+    } catch {
+      throw new PairingIssue('account');
+    }
+    const name = row.name;
     const registration = (await readConfig(c)).accounts.find(
       (a) => a.tool === 'codex' && a.name === name,
     );
-    const row = (await daemonStatus(c)).accounts.find((a) => a.tool === 'codex' && a.name === name);
     if (
       !registration ||
       registration.changePending ||
@@ -109,8 +115,7 @@ export async function requestDashboardPairing(
   target: PairingTarget,
   signal?: AbortSignal,
 ): Promise<PairingDisplay> {
-  const device = pairDeviceSchema.parse(target.device),
-    name = accountNameSchema.parse(target.account);
+  const device = pairDeviceSchema.parse(target.device);
   const c = {
     ...context,
     signal: AbortSignal.any([
@@ -122,7 +127,12 @@ export async function requestDashboardPairing(
   let value: { code: string; expiresAt: number };
   if (target.host !== undefined) {
     const peer = sshAlias(target.host);
-    const reply = await runRegisteredOnHost(c, peer, ['_pair-display', name, device], false);
+    const reply = await runRegisteredOnHost(
+      c,
+      peer,
+      ['_pair-display', '--', target.account, device],
+      false,
+    );
     if (reply.code !== 0)
       throw new Error(
         'The peer could not return a pairing result. Check its Dojo version and signed-in relay.',

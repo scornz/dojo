@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import {
+  appendFile,
   copyFile,
   mkdir,
   mkdtemp,
@@ -18,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { inTerminal } from './email-accounts.mjs';
 
 const exec = promisify(execFile);
 const native = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
@@ -125,12 +127,18 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
   assert.deepEqual(await json('daemon', 'mode'), { mode: 'manual' });
   console.log('PASS a manual install saves the mode, adds no service and starts no daemon');
 
-  const added = await run(['--json', 'add', 'claude', 'work']);
-  assert.equal(JSON.parse(added.stdout).email, 'claude-work@example.invalid');
-  assert.match(added.stderr, /not running\. Start it with dojo daemon run/);
+  // An account from an older dojo, signed in again.
+  await appendFile(
+    config,
+    '\n[[accounts]]\ntool = "claude"\nname = "work"\nemail = "claude-work@example.invalid"\n',
+  );
+  const signedIn = await inTerminal(native, env, ['--json', 'login', 'claude', 'work']);
+  assert.equal(signedIn.code, 0, signedIn.out);
+  assert.match(signedIn.out, /"email":"claude-work@example\.invalid"/);
+  assert.match(signedIn.out, /not running\. Start it with dojo daemon run/);
   assert.equal((await json('status')).daemon, null);
   await noService();
-  console.log('PASS dojo add in manual mode says the daemon is off instead of starting it');
+  console.log('PASS signing in with a manual daemon says the daemon is off instead of starting it');
 
   const bundle = join(root, 'bundle');
   await mkdir(bundle);

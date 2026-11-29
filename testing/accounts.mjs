@@ -8,6 +8,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { verifyEmailAccounts } from './email-accounts.mjs';
 
 export async function verifyAccountChanges({ home, config, run, account, native, env }) {
   const email = 'claude-work@example.invalid',
@@ -37,23 +38,16 @@ export async function verifyAccountChanges({ home, config, run, account, native,
     JSON.stringify({ email, loginExpiresAt: new Date(login).toISOString() }),
   );
   await writeTiming(access, refresh);
-  assert.equal((await run('add', 'claude', account.name)).email, email);
+  await run('daemon', 'start');
   await writeFile(join(account.dir, 'projects', 'fixture-keep.txt'), 'keep');
   const first = await current();
   assert.equal(first.loginExpiresAt, login);
-  assert.match(first.warning, /dojo login claude work/);
+  assert.match(first.warning, /^claude-work@example\.invalid .*Run dojo login claude claude-work@/);
   assert.equal(first.accessExpiresAt, process.platform === 'linux' ? access : undefined);
   assert.equal(first.refreshExpiresAt, process.platform === 'linux' ? refresh : undefined);
   assert.ok(!JSON.stringify(first).includes(decoy));
-  await run('add', 'claude', account.name);
-  assert.equal((await current()).server.pid, first.server.pid);
-  const duplicate = join(config, 'claude', 'duplicate', 'config');
-  await mkdir(duplicate, { recursive: true });
-  await writeFile(join(duplicate, 'fixture-account.json'), JSON.stringify({ email }));
-  await assert.rejects(run('add', 'claude', 'duplicate'), /already belongs/);
-  assert.ok(!(await run('status')).accounts.some((a) => a.name === 'duplicate'));
   await assert.rejects(run('remove', 'claude', 'main'), /cannot be removed/);
-  await run('remove', 'claude', 'duplicate');
+  await verifyEmailAccounts({ home, config, run, native, env });
   if (process.platform === 'linux') {
     await writeFile(
       identity,
@@ -147,14 +141,12 @@ export async function verifyAccountChanges({ home, config, run, account, native,
   console.log('PASS rejected profile directory, unsupported login and failed-stop rollback');
   await writeFile(join(account.dir, 'fixture-offline'), '');
   assert.equal((await run('remove', 'claude', account.name)).removed, true);
-  assert.equal((await run('remove', 'claude', account.name)).removed, false);
+  await assert.rejects(run('remove', 'claude', account.name), /No Claude account matches work/);
   assert.equal(
     await readFile(join(home, '.claude', 'projects', 'fixture-keep.txt'), 'utf8'),
     'keep',
   );
-  console.log(
-    'PASS idempotent account operations, duplicate and main protection, offline removal and shared project survival',
-  );
+  console.log('PASS default account protection, offline removal and shared project survival');
 }
 
 async function interruptedLogin({ home, config, run, account, native, env }) {

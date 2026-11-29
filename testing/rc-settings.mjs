@@ -137,7 +137,9 @@ try {
   );
   assert.match(
     (await dojo('status')).stdout,
-    new RegExp('work · ' + repo + ' · New settings apply when this server restarts\\.'),
+    new RegExp(
+      'work@example\\.invalid · ' + repo + ' · New settings apply when this server restarts\\.',
+    ),
   );
   assert.match(await readFile(join(config, 'config.toml'), 'utf8'), /capacity = 2/);
   process.kill(work.pid, 'SIGTERM');

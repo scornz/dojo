@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws-node';
 
@@ -43,7 +44,42 @@ const installedVersion = fixtureVersion(
 );
 const managedVersion = fixtureVersion('fixture-managed-version', installedVersion);
 const profile = join(dir, 'fixture-account.json');
-const synthetic = existsSync(profile) ? JSON.parse(readFileSync(profile, 'utf8')) : undefined;
+// A test picks who the next sign-in is, as if the person chose that account in the browser. Like
+// the real CLIs, a sign-in is saved in the profile: Codex's in auth.json, Claude's in the macOS
+// Keychain or in .credentials.json. testing/fixtures/security.mjs stands in for the Keychain.
+const nextLogin = join(home, 'fixture-next-login.json');
+const keychainUser = /^[a-zA-Z0-9._-]+$/.test(process.env.USER || userInfo().username)
+  ? process.env.USER || userInfo().username
+  : 'claude-code-user';
+const keychainItem = join(
+  home,
+  'fixture-keychain',
+  keychainUser,
+  'Claude Code-credentials' +
+    (process.env.CLAUDE_CONFIG_DIR
+      ? '-' +
+        createHash('sha256')
+          .update(process.env.CLAUDE_CONFIG_DIR.normalize('NFC'))
+          .digest('hex')
+          .slice(0, 8)
+      : ''),
+);
+const loginFile =
+  tool === 'codex'
+    ? join(dir, 'auth.json')
+    : process.platform === 'darwin'
+      ? keychainItem
+      : join(dir, '.credentials.json');
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
+const synthetic =
+  readJson(loginFile)?.fixtureAccount ??
+  (existsSync(profile) ? JSON.parse(readFileSync(profile, 'utf8')) : undefined);
 const email = synthetic?.email;
 const record = join(dir, 'app-server-daemon', 'app-server.pid');
 const control = join(dir, 'app-server-control');
@@ -60,8 +96,18 @@ if (
   setTimeout(() => process.exit(1), 12_000);
 } else if (tool === 'claude' && args.join(' ') === 'auth login --help') {
   console.log('Usage: claude auth login [options]\n  --email <email>  Pre-fill email');
-} else if (tool === 'claude' && args[0] === 'auth' && args[1] === 'login') {
-  process.exitCode = email ? 0 : 1;
+} else if (
+  (tool === 'claude' && args[0] === 'auth' && args[1] === 'login') ||
+  (tool === 'codex' && args.join(' ') === 'login --device-auth')
+) {
+  if (existsSync(nextLogin)) {
+    mkdirSync(join(loginFile, '..'), { recursive: true });
+    writeFileSync(loginFile, JSON.stringify({ fixtureAccount: readJson(nextLogin) }));
+  }
+  process.exitCode = email || existsSync(nextLogin) ? 0 : 1;
+} else if (tool === 'codex' && args.join(' ') === 'logout') {
+  rmSync(loginFile, { force: true });
+  rmSync(profile, { force: true });
 } else if (tool === 'claude' && args.join(' ') === '--version') {
   const version = fixtureVersion(
     'fixture-claude-version',
@@ -108,6 +154,7 @@ if (
   });
 } else if (tool === 'claude' && args.join(' ') === 'auth logout') {
   if (existsSync(join(dir, 'fixture-offline'))) process.exit(1);
+  rmSync(loginFile, { force: true });
   rmSync(profile, { force: true });
 } else if (tool === 'claude' && args[0] === '-p' && synthetic?.fixtureRenewal) {
   if (!dir.startsWith(home + '/') || !email?.endsWith('@example.invalid'))

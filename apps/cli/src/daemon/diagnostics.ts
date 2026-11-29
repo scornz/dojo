@@ -51,7 +51,7 @@ export function sessionDiagnostic(account: AccountStatus): string | undefined {
 export function onHost(message: string, host?: string): string {
   return host
     ? message.replace(
-        /\bdojo rc enable --account [a-z][a-z0-9-]*/g,
+        /\bdojo rc enable(?: --account \S*[^\s.])?/g,
         (cmd) => cmd + ' --host ' + host,
       )
     : message;

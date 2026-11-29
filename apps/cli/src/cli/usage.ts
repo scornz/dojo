@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { accountNameSchema } from '../accounts/config.ts';
+import { findAccount } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { daemonRequest } from '../daemon/control.ts';
 import type { NativeUsageResult } from '../usage/native-claude.ts';
@@ -13,7 +13,7 @@ export function registerUsage(program: Command, context: Context): void {
     .option('--background', 'Return while the provider check runs')
     .action(async (provider: string, name: string, opts: { background?: boolean }) => {
       if (provider !== 'claude') throw new Error('Native usage refresh is available for Claude.');
-      const account = accountNameSchema.parse(name);
+      const { name: account } = await findAccount(context, name, 'claude');
       if (!context.json && !opts.background && process.stderr.isTTY)
         context.stderr('Checking native Claude usage…');
       let result: NativeUsageResult;

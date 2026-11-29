@@ -17,9 +17,6 @@ export const signInIssues = {
   disconnected: 'The SSH connection closed during sign-in.',
   peerMissing: 'Dojo is missing from the selected host.',
   incompatible: 'The selected host could not confirm a compatible Dojo installation.',
-  identity: 'The signed-in identity does not match the registered account.',
-  alreadyRegistered: 'This provider identity already belongs to another registered account.',
-  unknownAccount: 'This account is not registered on the selected machine.',
 } as const;
 
 export type SignInIssue = keyof typeof signInIssues;

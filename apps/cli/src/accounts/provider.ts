@@ -55,14 +55,7 @@ export async function loginProvider(
       signal: context.signal,
     })
     .catch((error) => providerSpawnFailure(error, account.tool));
-  if (result.code !== 0)
-    throw new Error(
-      'The provider sign-in did not complete. Try again with dojo login ' +
-        account.tool +
-        ' ' +
-        account.name +
-        '.',
-    );
+  if (result.code !== 0) throw new Error('The provider sign-in did not complete.');
 }
 
 export async function logoutProvider(context: Context, account: Account): Promise<boolean> {

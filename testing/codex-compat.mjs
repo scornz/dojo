@@ -39,12 +39,12 @@ export async function verifyCodexCompatibility({ native, home, env, run, wait, l
     assert.ok(!existsSync(join(dir, 'fixture-unsafe-legacy-list')));
     assert.equal(account(await run('daemon', 'reconcile')).server.pid, pid);
     if (process.platform === 'linux') {
-      const command = "exec '" + native.replaceAll("'", "'\\''") + "' add codex main";
+      const command = "exec '" + native.replaceAll("'", "'\\''") + "' login codex";
       const result = await promisify(execFile)('script', ['-qefc', command, '/dev/null'], {
         env: { ...env, SHELL: '/bin/sh' },
-        timeout: 11000,
+        timeout: 20000,
       });
-      assert.match(result.stdout, /is signed in as/);
+      assert.match(result.stdout, /Codex codex-main@example\.invalid · default is signed in\./);
       assert.match(result.stdout, /Optional device pairing skipped/);
     }
   } finally {
