@@ -1,9 +1,7 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="media/dojo-banner.png">
-    <img src="media/dojo-banner.gif" alt="Dojo in lowercase geometric lettering." width="100%">
-  </picture>
-</h1>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="media/banner-light.svg">
+  <img alt="dojo: Claude and Codex accounts moving between a laptop and two servers." src="media/banner-dark.svg" width="100%">
+</picture>
 
 <p align="center">A terminal dashboard for Claude Code and Codex accounts across your machines.</p>
 
