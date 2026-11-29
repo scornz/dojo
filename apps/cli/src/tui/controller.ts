@@ -7,6 +7,7 @@ import type { CombinedStatus } from '../hosts/status.ts';
 import { accountNameSchema, type Tool } from '../accounts/config.ts';
 import { hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import type { DashboardAction } from './actions.ts';
+import { remoteControlNotice } from '../daemon/claude-projects.ts';
 import {
   accountItems,
   accountLabel,
@@ -81,7 +82,13 @@ function routeAddress(route: DetailRoute): string {
 }
 type InspectedHost = HostInspection & { savedBundle?: boolean };
 type RcOperation = 'set-primary' | 'add' | 'remove';
-type RcReview = { folder: string; primary: string; change: boolean; expectedProjects: string };
+type RcReview = {
+  folder: string;
+  primary: string;
+  change: boolean;
+  remoteControl?: boolean;
+  expectedProjects: string;
+};
 const rcActions = {
   'set-primary': 'set-rc-primary',
   add: 'add-rc-project',
@@ -192,6 +199,7 @@ export class DashboardController {
   private projectCheck?: AbortController;
   private projects?: Placement;
   private projectMutation?: Placement;
+  private rcOffer?: { host?: string; account: string };
   private pairing?: {
     entry: Placement;
     request?: AbortController;
@@ -1017,6 +1025,8 @@ export class DashboardController {
   }
   actionSucceeded(action: DashboardAction) {
     this.returnToProjects(action);
+    if ((action.kind === 'login' || action.kind === 'add-account') && action.tool === 'claude')
+      this.rcOffer = { host: action.host, account: action.account };
     if (action.kind === 'login' || action.kind === 'add-account') {
       const selected =
         this.route?.kind === 'profile' ? this.activeProfile(this.route.ref) : undefined;
@@ -1033,6 +1043,33 @@ export class DashboardController {
       return;
     }
     if (action.kind === 'add-host') this.visit({ kind: 'host', host: action.host });
+  }
+  // After a Claude sign-in, ask about Remote Control once the account's status arrives.
+  offerRemoteControl() {
+    const offer = this.rcOffer;
+    if (!offer || this.busy) return;
+    const p = placements(this.hosts()).find(
+      (q) =>
+        q.host.alias === offer.host &&
+        q.account.tool === 'claude' &&
+        q.account.name === offer.account,
+    );
+    if (!p) return;
+    this.rcOffer = undefined;
+    if (p.account.rcConsent === false && !this.sheet && !this.panel) this.enableRemoteControl(p);
+  }
+  private enableRemoteControl(p: Placement) {
+    this.confirm(
+      'Enable Remote Control',
+      'Claude ' +
+        accountLabel(p.account.name) +
+        ' on ' +
+        (p.host.alias ?? 'this machine') +
+        '. ' +
+        remoteControlNotice,
+      { kind: 'enable-rc', account: p.account.name, host: p.host.alias },
+      [p],
+    );
   }
   private viewProjects(p: Placement) {
     const target = this.checkPlacement(p);
@@ -1162,7 +1199,10 @@ export class DashboardController {
         ' on ' +
         (entry.host.alias ?? 'this machine') +
         '. ' +
-        consequence,
+        consequence +
+        (review.remoteControl === false && operation !== 'remove'
+          ? ' This also enables Remote Control. ' + remoteControlNotice
+          : ''),
       fields: [confirmed],
       submit: label,
       confirm: true,
@@ -1385,6 +1425,8 @@ export class DashboardController {
         this.run({ kind: 'login', tool: a.tool, account: a.name, host: p.host.alias }, [p]),
       ),
     ];
+    if (a.tool === 'claude' && a.rcConsent === false && !a.changePending)
+      out.push(btn('enable-rc', 'Enable Remote Control', () => this.enableRemoteControl(p)));
     if (a.tool === 'claude' && a.rcProjects && this.hooks.checkRcFolder && !a.changePending)
       out.push(btn('projects', 'Remote Control projects', () => this.viewProjects(p)));
     if (this.canPair(p)) out.push(btn('pair', 'Pair device', () => this.beginPairing(p)));
@@ -1653,6 +1695,10 @@ export class DashboardController {
               : a.auth === 'identity_mismatch'
                 ? 'Needs a new sign-in'
                 : 'Status unknown';
+      // Remote Control comes first: a signed-in Claude account serves nothing until it is enabled.
+      const waiting = placements(local ? [local] : []).find(
+        (p) => p.account.tool === 'claude' && p.account.rcConsent === false,
+      );
       return page('Accounts on this machine', {
         intro: !local?.status
           ? local?.error
@@ -1663,18 +1709,33 @@ export class DashboardController {
             : 'Dojo found no Claude or Codex sign-ins here yet.',
         rows: found.map((a) => ({
           label: title(a.tool),
-          value: state(a) + ' · saved as ' + a.name,
-          tone: a.auth === 'signed_in' ? undefined : 'warn',
+          value:
+            state(a) +
+            ' · saved as ' +
+            a.name +
+            (a.rcConsent === false ? ' · Remote Control off' : ''),
+          tone: a.auth === 'signed_in' && a.rcConsent !== false ? undefined : 'warn',
         })),
-        note: found.length
-          ? 'Have another sign-in, like work and personal? Choose Add account.'
-          : 'Add account signs in with the official Claude Code or Codex CLI.',
-        action: this.button(
-          'guide:action',
-          'Add account',
-          () => this.guideAction(() => this.addAccount(undefined, found.length ? '' : 'main')),
-          found.length ? undefined : 'accent',
-        ),
+        note: waiting
+          ? 'Enable Remote Control to reach Claude ' +
+            waiting.account.name +
+            ' from your phone or browser.'
+          : found.length
+            ? 'Have another sign-in, like work and personal? Choose Add account.'
+            : 'Add account signs in with the official Claude Code or Codex CLI.',
+        action: waiting
+          ? this.button(
+              'guide:action',
+              'Enable Remote Control',
+              () => this.guideAction(() => this.enableRemoteControl(waiting)),
+              'accent',
+            )
+          : this.button(
+              'guide:action',
+              'Add account',
+              () => this.guideAction(() => this.addAccount(undefined, found.length ? '' : 'main')),
+              found.length ? undefined : 'accent',
+            ),
       });
     }
     if (step === 2) {

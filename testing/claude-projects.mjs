@@ -80,6 +80,8 @@ try {
     writeFile(join(profiles[n], 'fixture-account.json'), JSON.stringify(email ? { email } : {}));
   await identity('main');
   await identity('work');
+  for (const file of [join(home, '.claude.json'), join(profiles.work, '.claude.json')])
+    await writeFile(file, JSON.stringify({ remoteDialogSeen: true }));
   await run('daemon', 'start');
   const original = await until(async () => {
     const s = await rows();
