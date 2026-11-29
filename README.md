@@ -31,9 +31,7 @@ steps. In the verified, extracted folder run `sh ./install.sh --from-dir "$PWD"`
 `dojo host add devbox --connect-only` then registers that running installation over SSH.
 
 To install from the controller instead, run `dojo host add devbox --install --from-dir "$PWD"`
-from its extracted bundle. For a recognized earlier Dojo installation or 2.0.0 development pilot,
-append `--replace-legacy` to the install command after checking the host is idle. Active connections
-can disconnect during replacement. Use your actual SSH alias in place of `devbox`.
+from its extracted bundle. Use your actual SSH alias in place of `devbox`.
 
 ## Use Dojo
 

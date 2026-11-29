@@ -269,7 +269,7 @@ exit 255
     status = {
         "schema": 1,
         "host": "fixture",
-        "daemon": {"pid": os.getpid(), "product": "dojo-next", "version": json.loads((Path(__file__).resolve().parents[1] / "apps/cli/package.json").read_text())["version"]},
+        "daemon": {"pid": os.getpid(), "product": "dojo", "version": json.loads((Path(__file__).resolve().parents[1] / "apps/cli/package.json").read_text())["version"]},
         "accounts": accounts,
         "updatedAt": stamp(),
     }
@@ -754,18 +754,58 @@ def first_run(binary):
         term = Terminal(binary, home, height=24, width=80)
         try:
             term.wait_text("Welcome to Dojo")
-            term.wait_text("Go to dashboard")
+            term.wait_text("1 of 4")
+            assert term.label("▄▀▀▀█ ▄▀▀▀▄") and term.label("[Esc] Close")
+            before_logo = len(term.raw)
+            deadline = time.monotonic() + 1.2
+            while time.monotonic() < deadline:
+                term.pump(0.02)
+            logo_rows = [SGR.sub("", line) for _, line in ROW.findall(term.raw[before_logo:].decode("utf8", "replace"))]
+            assert any("•" in line for line in logo_rows), "Logo badges did not move"
+            assert term.label("│ ● ● │───────│ ● ● │"), "Logo did not settle"
+            quiet = len(term.raw)
+            term.pump(0.3)
+            assert len(term.raw) == quiet, "Settled logo repainted"
+            term.send(b"\r")
+            term.wait_text("2 of 4")
+            term.wait_text("found no Claude or Codex sign-ins")
+            term.send(b"\x1b[D")
+            term.wait_text("1 of 4")
+            term.send(b"\x1b[C")
+            term.wait_text("Accounts on this machine")
+            term.click("Add account", last=True)
+            term.wait_text("Account name")
+            assert not term.label("2 of 4")
+            term.send(b"\x1b")
+            term.wait_text("2 of 4")
+            assert not term.label("Account name")
+            term.click("Next")
+            term.wait_text("Other machines")
+            term.wait_text("Connected")
+            term.click("Back")
+            term.wait_text("2 of 4")
+            term.send(b"\r")
+            term.wait_text("3 of 4")
+            term.send(b"\r")
+            term.wait_text("4 of 4")
+            term.wait_text("Overview, Sessions, Hosts")
+            term.wait_text("Settings → Get started")
+            term.send(b"\x1b[C")
+            term.pump(0.2)
+            assert term.label("4 of 4"), "Right arrow left the last step"
             term.click("Go to dashboard")
-            term.wait_text("No provider accounts")
+            term.wait_text("No signed-in accounts yet. Press a to add one.")
+            assert not term.label("4 of 4")
             term.click("View hosts")
             term.wait_text("Machines")
+            term.wait_text("Press a to connect another machine over SSH.")
             term.send(b"q")
             term.finish()
         finally:
             term.close()
         term = Terminal(binary, home, height=24, width=80)
         try:
-            term.wait_text("No provider accounts")
+            term.wait_text("No signed-in accounts yet")
             assert not term.label("Welcome to Dojo")
             term.send(b"p")
             term.wait_text("No problems reported.")
@@ -779,15 +819,29 @@ def first_run(binary):
             term.wait_text("Reduced motion · On")
             term.click("Get started")
             term.wait_text("Welcome to Dojo")
-            assert any("██" in row for row in term.rows.values())
-            assert not any("@" in row for row in term.rows.values())
+            assert term.label("│ ● ● │───────│ ● ● │"), "Reduced motion did not start settled"
+            assert not any("•" in row for row in term.rows.values())
             paused = len(term.raw)
             deadline = time.monotonic() + 0.4
             while time.monotonic() < deadline:
                 term.pump(0.025)
             assert len(term.raw) == paused, "Reduced-motion welcome repainted"
+            term.click("Next")
+            term.wait_text("2 of 4")
             term.send(b"\x1b")
-            term.until(lambda: not term.label("Welcome to Dojo"), "Could not skip welcome by keyboard")
+            term.until(lambda: not term.label("2 of 4"), "Escape did not close the guide")
+            term.resize(14, 40)
+            term.send(b"s")
+            term.wait_text("Get started")
+            term.click("Get started")
+            term.wait_text("1 of 4")
+            term.wait_text("Enlarge to see all")
+            term.click("Next")
+            term.wait_text("2 of 4")
+            term.click("Back")
+            term.wait_text("1 of 4")
+            term.click("Skip")
+            term.until(lambda: not term.label("1 of 4"), "Skip did not close the guide")
             term.send(b"q")
             term.finish()
         finally:
@@ -795,7 +849,7 @@ def first_run(binary):
 
 
 def first_install_with_adopted_account(binary):
-    for choice in ("Keep established setup", "Go to dashboard", "View accounts"):
+    for choice in ("Keep established setup", "Close", "Connect and finish"):
         with tempfile.TemporaryDirectory(prefix="dojo-adopted-welcome-", dir="/tmp") as root:
             home = Path(root)
             listener, calls, accounts = fixture(home)
@@ -809,18 +863,40 @@ def first_install_with_adopted_account(binary):
                 + ('\n[tui]\nwelcomePending = true\n' if choice != "Keep established setup" else "")
             )
             try:
-                term = Terminal(binary, home, height=24, width=80)
+                term = Terminal(binary, home, height=30, width=100)
                 try:
                     if choice == "Keep established setup":
                         term.wait_text("73%")
                         term.pump(0.3)
                         assert not term.label("Welcome to Dojo")
+                    elif choice == "Close":
+                        term.wait_text("Welcome to Dojo")
+                        term.send(b"\x1b")
+                        term.until(lambda: not term.label("Welcome to Dojo"), "Escape did not close the guide")
+                        term.wait_text("Account status")
                     else:
                         term.wait_text("Welcome to Dojo")
-                        term.wait_text("View accounts")
-                        assert not term.label("Sign in")
-                        term.click(choice)
+                        term.send(b"\r")
+                        term.wait_text("Signed in as adopted@example.invalid · saved as main")
+                        term.send(b"\r")
+                        term.wait_text("SSH config")
+                        term.wait_text("ready-pilot")
+                        term.click("Connect a host")
+                        term.wait_text("SSH host alias")
+                        term.send(b"ready-pilot\r")
+                        term.wait_text("Connect · ready-pilot")
+                        term.click("Connect", last=True)
+                        term.wait_text("ready-pilot added.")
+                        term.wait_text("3 of 4")
+                        term.until(
+                            lambda: any("Connected" in row and "ready-pilot" in row for row in term.rows.values()),
+                            "Guide did not list the connected host",
+                        )
+                        term.send(b"\r")
+                        term.wait_text("4 of 4")
+                        term.send(b"\r")
                         term.wait_text("Account status")
+                        assert not term.label("4 of 4")
                     term.send(b"q")
                     term.finish()
                 finally:
@@ -842,7 +918,7 @@ def first_install_with_adopted_account(binary):
                 assert all(call in ("status", "sessions/list") for call in calls)
             finally:
                 listener.close()
-    print("PASS adopted login Welcome, established upgrade, durable skip and View accounts")
+    print("PASS Get started guide: logo, keyboard and mouse steps, form return, host connect, durable close, reduced motion and small terminals")
 
 
 def refresh_and_scroll(binary):

@@ -1,12 +1,12 @@
 # Dojo 0.1.0 prerelease
 
-Use one Mac Terminal window for the walkthrough. Start with an idle devbox. Leave `coder.main` until
-last if your current session depends on it. This bundle is build `@COMMIT@`.
+Use one Mac Terminal window for the walkthrough. Start with an idle devbox. Leave the machine your
+current session depends on until last. This bundle is build `@COMMIT@`.
 
 ## 1. Copy and verify the bundle on the Mac
 
-Replace the checksum placeholder with the SHA-256 supplied for this archive. Keep the verified
-extraction for installing other hosts.
+Replace the build host and checksum placeholders with the machine that built the archive and the
+SHA-256 it printed. Keep the verified extraction for installing other hosts.
 
 ```sh
 archive='@ARCHIVE@'
@@ -15,7 +15,7 @@ sha256='REPLACE_WITH_SUPPLIED_SHA256'
 mkdir -p "$HOME/Downloads"
 work=$(mktemp -d "$HOME/Downloads/dojo-preview.XXXXXXXX")
 cd "$work" &&
-  scp "coder.main:dojo-next/dist/$archive" . &&
+  scp "BUILD_HOST:dojo/dist/$archive" . &&
   printf '%s  %s\n' "$sha256" "$archive" | shasum -a 256 -c -
 ```
 
@@ -33,10 +33,10 @@ test "$(uname -m)" = arm64 &&
   ./dojo-darwin-arm64 --json version
 ```
 
-Expect `{"product":"dojo-next","version":"0.1.0","stage":"prerelease"}`. Stop if any verification
-fails. Developer ID signing and notarization are separate distribution steps.
+Expect `{"product":"dojo","version":"0.1.0","stage":"prerelease"}`. Stop if any verification fails.
+Developer ID signing and notarization are separate distribution steps.
 
-## 2. Install or explicitly replace an earlier Dojo
+## 2. Install Dojo
 
 ```sh
 bundle_dir=$PWD
@@ -45,21 +45,10 @@ sh ./install.sh --from-dir "$bundle_dir"
 ```
 
 A fresh install starts the Dojo user daemon. A repeat with identical verified bytes keeps a healthy
-daemon running. If the installer identifies an earlier Dojo or the **2.0.0 development preview**, it
-requires explicit replacement. When the Mac is idle and you can interrupt its current Dojo
-connections, authorize just that replacement:
-
-```sh
-sh ./install.sh --from-dir "$bundle_dir" --replace-legacy
-```
-
-Any pin in the earlier product or 2.0.0 pilot blocks replacement. A pin already matching the
-installed current product is retained. Leave the pin in place unless its owner deliberately resolves
-it through the earlier product’s supported release workflow. The previous `update --latest` needs a
-published release and cannot clear an unpublished pilot pin by itself. An unknown executable, an
-unidentified service left behind without its executable, or a newer version of this product also
-blocks installation. Restore or identify the previous installation before retrying. Dojo preserves
-provider profiles, registered hosts and dashboard preferences.
+daemon running. A release pin for another version blocks installation; a pin matching this build is
+retained. An unknown executable, an unidentified service left behind without its executable, or a
+newer Dojo version also blocks installation. Restore or identify the previous installation before
+retrying. Dojo preserves provider profiles, registered hosts and dashboard preferences.
 
 ```sh
 "$d" --json version
@@ -71,8 +60,7 @@ provider profiles, registered hosts and dashboard preferences.
 
 Each tool on each machine has a protected **main · Default profile**. Claude adopts the existing
 `~/.claude` and Codex adopts `~/.codex` in place. Dojo protects both from account removal. The
-account argument `main` selects a provider profile on one machine; the SSH alias `coder.main`
-selects a machine.
+account argument `main` selects a provider profile on one machine; an SSH alias selects a machine.
 
 For an additional subscription, add it **once on this Mac**. The example calls the additional login
 `work` in each provider. Install each provider CLI you want to use.
@@ -96,7 +84,7 @@ Replace this example with a configured SSH alias for a devbox you own. Start wit
 connection attempt:
 
 ```sh
-peer=coder.alt
+peer=devbox
 "$d" host add "$peer" --connect-only
 ```
 
@@ -106,13 +94,6 @@ installation and daemon untouched. For a compatible **stopped** daemon you inten
 
 ```sh
 "$d" host add "$peer" --install --from-dir "$bundle_dir"
-```
-
-If the remote installation was positively identified as an earlier Dojo or 2.0.0 development
-preview, authorize its replacement only when possible interruption is acceptable:
-
-```sh
-"$d" host add "$peer" --install --from-dir "$bundle_dir" --replace-legacy
 ```
 
 The Mac remembers the verified full bundle folder. You can change it with `--from-dir`. An SSH
@@ -189,8 +170,8 @@ account’s relay is connected, additional controllers can be authorized with **
 
 Choose `--device phone` for a QR code, or enter the temporary desktop code on the controlling device
 in **Settings → Connections → Control other devices**. Existing controller pairings stay authorized.
-Repeat steps 4–7 for other idle aliases. Handle `coder.main` last from the Mac when its current Dojo
-connections can be interrupted.
+Repeat steps 4–7 for other idle aliases. Handle the machine your session depends on last, when its
+current Dojo connections can be interrupted.
 
 ## Account and app reference
 

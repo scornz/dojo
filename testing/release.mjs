@@ -7,17 +7,12 @@ import {
   mkdir,
   mkdtemp,
   readFile,
-  readlink,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-const previousHelp = await readFile(
-  new URL('./fixtures/dojo-1.2.1-help.txt', import.meta.url),
-  'utf8',
-);
 const dist = resolve('dist');
 const manifest = JSON.parse(await readFile(join(dist, 'manifest.json'), 'utf8'));
 const version = JSON.parse(await readFile('apps/cli/package.json', 'utf8')).version;
@@ -32,7 +27,7 @@ const name = `dojo-${target}`;
 const native = join(dist, name);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 assert.equal(manifest.schema, 1);
-assert.equal(manifest.product, 'dojo-next');
+assert.equal(manifest.product, 'dojo');
 assert.equal(
   manifest.stage,
   JSON.parse(await readFile('apps/cli/package.json', 'utf8')).releaseStage,
@@ -55,7 +50,7 @@ const env = {
   ...process.env,
   HOME: home,
   DOJO_NO_UPDATE: '1',
-  DOJO_NEXT_RELEASE_REPOSITORY: 'fixture/dojo',
+  DOJO_RELEASE_REPOSITORY: 'fixture/dojo',
   PATH: commands + ':/usr/local/bin:/usr/bin:/bin',
   FIXTURE_ASSETS: assets,
   FIXTURE_VERSION: version,
@@ -132,38 +127,9 @@ esac
   await symlink(native, join(assets, name));
   await copyFile(join(dist, 'manifest.json'), join(assets, 'manifest.json'));
   const installed = join(home, '.local/bin/dojo');
-  const profile = join(home, '.profile'),
-    targetProfile = join(home, 'dotfiles', 'profile');
-  if (process.platform === 'linux') {
-    await mkdir(join(home, '.config', 'dojo'), { recursive: true });
-    await mkdir(join(home, 'dotfiles'));
-    await writeFile(
-      targetProfile,
-      'export USER_SETTING=keep\n# >>> dojo recovery >>>\nold-hook\n# <<< dojo recovery <<<\n',
-    );
-    await symlink('dotfiles/profile', profile);
-  }
-  if (process.platform === 'linux') {
-    env.FIXTURE_TRANSPORT = 'gh';
-    run('/bin/sh', [join(dist, 'install.sh'), '--replace-legacy'], 1);
-    await assert.rejects(readFile(installed), { code: 'ENOENT' });
-    await mkdir(join(home, '.local/bin'), { recursive: true });
-    await writeFile(
-      installed,
-      `#!/bin/sh
-case "$*" in
- version|'--json version') echo 1.2.1;;
- --help) printf '%s\\n' '${previousHelp.replaceAll("'", "'\\''")}';;
- *) exit 1;;
-esac\n`,
-      { mode: 0o700 },
-    );
-    run('/bin/sh', [join(dist, 'install.sh')], 1);
-    assert.equal(run(installed, ['version']), '1.2.1');
-  }
   for (const transport of ['gh', 'https']) {
     env.FIXTURE_TRANSPORT = transport;
-    run('/bin/sh', [join(dist, 'install.sh'), '--replace-legacy']);
+    run('/bin/sh', [join(dist, 'install.sh')]);
     assert.equal(run(installed, ['version']), version);
     const service =
       process.platform === 'darwin'
@@ -171,13 +137,6 @@ esac\n`,
         : join(home, '.config/systemd/user/dojo.service');
     assert.match(await readFile(service, 'utf8'), /daemon/);
     console.log(`PASS ${transport} installer verifies and launches the native binary`);
-  }
-  if (process.platform === 'linux') {
-    assert.equal(await readlink(profile), 'dotfiles/profile');
-    assert.equal(await readFile(targetProfile, 'utf8'), 'export USER_SETTING=keep\n');
-    console.log(
-      'PASS repeated installer takeover preserves the linked profile and cleans its old hook',
-    );
   }
   env.FIXTURE_TRANSPORT = 'gh';
   env.FIXTURE_PRERELEASE = 'true';
@@ -239,7 +198,7 @@ esac\n`,
   next.version = nextVersion;
   next.stage = 'stable';
   const script = Buffer.from(
-    `#!/bin/sh\ncase "$*" in version) echo '${nextVersion}';; '--json version') echo '${JSON.stringify({ product: 'dojo-next', version: nextVersion, stage: 'stable' })}';; *) exit 1;; esac\n`,
+    `#!/bin/sh\ncase "$*" in version) echo '${nextVersion}';; '--json version') echo '${JSON.stringify({ product: 'dojo', version: nextVersion, stage: 'stable' })}';; *) exit 1;; esac\n`,
   );
   await writeFile(join(assets, name), script);
   const metadata = { name, size: script.length, sha256: digest(script) };

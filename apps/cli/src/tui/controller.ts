@@ -1,4 +1,4 @@
-import { infoArt } from './brand.ts';
+import { infoArt, logo } from './brand.ts';
 import { dashboardProblems, type Problem } from './problems.ts';
 import type { SignInControls, SignInEvents, SignInPrompt } from './sign-in.ts';
 import { join, resolve } from 'node:path';
@@ -35,6 +35,7 @@ import {
   type Detail,
   type DashboardPanel,
   type Frame,
+  type Guide,
   type Metric,
   type Modal,
   type Page,
@@ -177,10 +178,12 @@ export class DashboardController {
   problem?: Problem;
   activity?: number;
   art?: number;
-  welcomeStep?: number;
+  logoFrame?: number;
   private panel?: DashboardPanel['kind'];
   private panelReturn?: { focus?: string; scroll: number };
   private welcomeChecked = false;
+  private guide = 0;
+  private guideResume?: number;
   private hostInspection?: AbortController;
   sshAliases: string[] = [];
   automaticUpdates?: boolean;
@@ -255,7 +258,7 @@ export class DashboardController {
     this.hooks.paint();
   }
   animatedPanel() {
-    if (this.panel === 'info' || this.panel === 'welcome') return this.panel;
+    if (this.panel === 'info' || (this.panel === 'welcome' && !this.guide)) return this.panel;
   }
   pairingBusy() {
     return !!this.pairing?.request;
@@ -283,14 +286,37 @@ export class DashboardController {
       (this.themes.configExists || hosts.length !== 1 || local.accounts.length)
     )
       return;
+    this.openGuide();
+  }
+  private openGuide(step = 0) {
+    this.guide = step;
     this.openPanel('welcome');
+  }
+  private guideTo(step: number) {
+    this.guide = Math.max(0, Math.min(3, step));
+    this.focus = 'guide:next';
+    this.hover = undefined;
+    this.hooks.paint();
+  }
+  // A form opened from the guide returns to the same step when it is canceled or its action ends.
+  private guideAction(open: () => void) {
+    const step = this.guide;
+    this.closePanel();
+    this.guideResume = step;
+    open();
+  }
+  resumeGuide() {
+    const step = this.guideResume;
+    if (step === undefined || this.sheet || this.busy || this.panel) return;
+    this.guideResume = undefined;
+    this.openGuide(step);
   }
   private openPanel(kind: DashboardPanel['kind']) {
     if (this.sheet || (this.busy && kind !== 'info' && kind !== 'problems')) return;
     this.panelReturn = { focus: this.focus, scroll: this.detailScroll };
     this.panel = kind;
     this.detailScroll = 0;
-    this.focus = 'panel:close';
+    this.focus = kind === 'welcome' ? 'guide:next' : 'panel:close';
     this.hover = undefined;
     this.hooks.paint(true);
   }
@@ -501,6 +527,7 @@ export class DashboardController {
     this.projectCheck?.abort();
     if (this.sheet?.cancel) this.sheet.cancel();
     else this.closeSheet();
+    this.resumeGuide();
   }
   private closeSheet() {
     this.sheet = undefined;
@@ -880,7 +907,6 @@ export class DashboardController {
         'Dojo could not verify this host’s executable or status. Check the installed program before retrying.';
       return;
     }
-    const replaceLegacy = result.state === 'legacy';
     const mode = replace
       ? 'install'
       : result.state === 'ready'
@@ -891,7 +917,7 @@ export class DashboardController {
     const label = {
       connect: 'Connect',
       start: 'Start and connect',
-      install: replaceLegacy ? 'Replace and connect' : 'Install and connect',
+      install: 'Install and connect',
     }[mode];
     const bundle = text('bundle', 'Local release folder', 'Choose extracted bundle');
     bundle.value = previousFolder ?? '';
@@ -914,9 +940,7 @@ export class DashboardController {
             ? installed + ' is installed. Start its daemon and add this alias.'
             : (result.state === 'missing'
                 ? 'Dojo will be installed and started on this host. '
-                : replaceLegacy
-                  ? installed + ' will be replaced. Active Dojo connections may disconnect. '
-                  : 'Installing may interrupt existing Dojo connections. ') + source,
+                : 'Installing may interrupt existing Dojo connections. ') + source,
       fields: mode === 'install' && (bundle.value || requireFolder) ? [bundle] : [],
       submit: label,
       confirm: mode !== 'connect',
@@ -942,7 +966,6 @@ export class DashboardController {
           fromDir,
           mode,
           expectedHost: hostObservation(result),
-          ...(replaceLegacy && { replaceLegacy }),
         });
       },
     };
@@ -1458,7 +1481,7 @@ export class DashboardController {
               ]),
           this.button('settings:welcome', 'Get started', () => {
             this.closeSheet();
-            this.openPanel('welcome');
+            this.openGuide();
           }),
         ],
         actions: [this.button('cancel', 'Back', () => this.closeSheet())],
@@ -1577,16 +1600,125 @@ export class DashboardController {
       ],
     };
   }
+  private guideModel(): DashboardPanel {
+    const step = this.guide;
+    const local = this.hosts()[0];
+    const found = local?.status?.accounts ?? [];
+    const peers = this.hosts().slice(1);
+    const page = (title: string, guide: Omit<Guide, 'step' | 'total' | 'back' | 'next'>) => ({
+      kind: 'welcome' as const,
+      title,
+      fields: [],
+      actions: [],
+      guide: {
+        step,
+        total: 4,
+        back: step
+          ? this.button('guide:back', 'Back', () => this.guideTo(step - 1))
+          : this.button('guide:back', 'Skip', () => this.closePanel()),
+        next:
+          step < 3
+            ? this.button('guide:next', 'Next', () => this.guideTo(step + 1), 'accent')
+            : this.button(
+                'guide:next',
+                'Go to dashboard',
+                () => {
+                  this.closePanel();
+                  this.pageTo('overview');
+                },
+                'accent',
+              ),
+        ...guide,
+      },
+    });
+    if (step === 0)
+      return page('Welcome to Dojo', {
+        logo: this.logoFrame ?? logo.frames,
+        intro:
+          'Dojo shows your Claude and Codex accounts, usage and sessions across your machines.',
+        rows: [
+          { label: 'Account', value: 'One Claude or Codex sign-in, like you@work.com.' },
+          { label: 'Profile', value: 'An account saved on one machine. main is the default.' },
+          { label: 'Host', value: 'Another machine you reach over SSH.' },
+        ],
+      });
+    if (step === 1) {
+      const state = (a: (typeof found)[number]) =>
+        a.changePending
+          ? 'Setting up'
+          : a.auth === 'signed_in'
+            ? 'Signed in' + (a.email ? ' as ' + a.email : '')
+            : a.auth === 'signed_out'
+              ? 'Signed out'
+              : a.auth === 'identity_mismatch'
+                ? 'Needs a new sign-in'
+                : 'Status unknown';
+      return page('Accounts on this machine', {
+        intro: !local?.status
+          ? local?.error
+            ? 'Dojo could not check this machine.'
+            : 'Checking this machine…'
+          : found.length
+            ? 'Dojo found these sign-ins:'
+            : 'Dojo found no Claude or Codex sign-ins here yet.',
+        rows: found.map((a) => ({
+          label: title(a.tool),
+          value: state(a) + ' · saved as ' + a.name,
+          tone: a.auth === 'signed_in' ? undefined : 'warn',
+        })),
+        note: found.length
+          ? 'Have another sign-in, like work and personal? Choose Add account.'
+          : 'Add account signs in with the official Claude Code or Codex CLI.',
+        action: this.button(
+          'guide:action',
+          'Add account',
+          () => this.guideAction(() => this.addAccount(undefined, found.length ? '' : 'main')),
+          found.length ? undefined : 'accent',
+        ),
+      });
+    }
+    if (step === 2) {
+      const known = this.sshAliases.slice(0, 6).join(', ');
+      const more = this.sshAliases.length - 6;
+      return page('Other machines', {
+        intro:
+          'Hosts are other machines you reach over SSH. Connect one to see its accounts and sessions here too.',
+        rows: [
+          {
+            label: 'Connected',
+            value: peers.length ? peers.map((host) => host.label).join(', ') : 'None yet',
+          },
+          ...(known
+            ? [{ label: 'SSH config', value: known + (more > 0 ? ' and ' + more + ' more' : '') }]
+            : []),
+        ],
+        note: 'No other machines? You can add one later from Hosts.',
+        action: this.button('guide:action', 'Connect a host', () =>
+          this.guideAction(() => this.addHost()),
+        ),
+      });
+    }
+    return page('You’re ready', {
+      intro: 'Keys you will use most:',
+      columns: true,
+      rows: [
+        { label: '↑ ↓', value: 'Move' },
+        { label: 'Enter', value: 'Open' },
+        { label: '1 2 3', value: 'Overview, Sessions, Hosts' },
+        { label: 'Tab', value: 'Move between buttons' },
+        { label: 'Esc', value: 'Go back' },
+        { label: 's', value: 'Settings' },
+        { label: '?', value: 'All keys' },
+        { label: 'q', value: 'Quit' },
+      ],
+      note: 'The mouse works too. Settings → Get started replays this guide.',
+    });
+  }
   private panelModel(problems: Problem[]): DashboardPanel | undefined {
     const kind = this.panel;
     if (!kind) return;
-    const close = this.button(
-      'panel:close',
-      kind === 'welcome' ? 'Go to dashboard' : 'Back',
-      () => this.closePanel(),
-      undefined,
-      'Esc',
-    );
+    if (kind === 'welcome') return this.guideModel();
+    const close = this.button('panel:close', 'Back', () => this.closePanel(), undefined, 'Esc');
     if (kind === 'problems') {
       const errors = problems.filter((problem) => problem.tone === 'bad').length;
       const warnings = problems.length - errors;
@@ -1709,37 +1841,6 @@ export class DashboardController {
               this.button('panel:desktop', 'Desktop code', () => this.pair('desktop')),
               close,
             ],
-      };
-    }
-    if (kind === 'welcome') {
-      const canViewAccounts = this.hosts()[0]?.status?.accounts.some(
-        (a) => a.auth === 'signed_in' || (a.name === 'main' && a.auth !== 'signed_out'),
-      );
-      return {
-        kind,
-        title: 'Welcome to Dojo',
-        description: 'Manage your Claude and Codex accounts here and over SSH.',
-        welcomeStep: this.welcomeStep,
-        fields: [],
-        actions: [
-          this.button(
-            'panel:accounts',
-            canViewAccounts ? 'View accounts' : 'Sign in',
-            () => {
-              this.closePanel();
-              if (canViewAccounts) {
-                this.scope = undefined;
-                this.pageTo('overview');
-              } else this.addAccount(undefined, 'main');
-            },
-            'accent',
-          ),
-          this.button('panel:host', 'Connect a host', () => {
-            this.closePanel();
-            this.addHost();
-          }),
-          close,
-        ],
       };
     }
     const frame = this.art;
@@ -1945,10 +2046,10 @@ export class DashboardController {
                 ? errors.join(' ')
                 : this.filter
                   ? 'No sessions for ' + this.filter.name + '.'
-                  : 'No sessions in this scope.'
+                  : 'No sessions yet. Run Claude or Codex to start one.'
             : this.page === 'hosts'
-              ? 'No hosts available.'
-              : 'No provider accounts are verified in this scope. Open Hosts to inspect or sign in to a profile.';
+              ? 'No hosts yet. Press a to connect one over SSH.'
+              : 'No signed-in accounts yet. Press a to add one.';
     return {
       page: this.page,
       settings,
@@ -1971,6 +2072,10 @@ export class DashboardController {
       detail,
       actions,
       empty,
+      hint:
+        this.page === 'hosts' && !nested && this.hosts().length === 1
+          ? 'Press a to connect another machine over SSH.'
+          : undefined,
       focus: this.focus,
       hover: this.hover,
       modal,
@@ -2085,6 +2190,19 @@ export class DashboardController {
       if (this.auth) this.cancelSignIn();
       else this.hooks.quit();
       return;
+    }
+    if (this.panel === 'welcome' && 'key' in event) {
+      const moves: Partial<Record<typeof event.key, () => void>> = {
+        left: () => this.guideTo(this.guide - 1),
+        right: () => this.guideTo(this.guide + 1),
+        up: () => this.tab(-1),
+        down: () => this.tab(1),
+      };
+      const move = moves[event.key];
+      if (move) {
+        move();
+        return;
+      }
     }
     if (this.panel) {
       if ('key' in event) {
@@ -2253,7 +2371,7 @@ export class DashboardController {
         this.openSheet({
           title: 'Keyboard controls',
           description:
-            '[1–3] Page · [↑/↓] Select · [Tab] Focus · [Enter] Open · [r] Refresh · [p] Problems · [i] Info · [Esc] Back · [q] Quit.',
+            '[1–3] Page · [↑/↓] Select · [Enter] Open · [Tab] Focus · [a] Add · [r] Refresh · [s] Settings · [p] Problems · [i] Info · [Esc] Back · [q] Quit.',
           fields: [],
           submit: 'Done',
           apply: () => this.closeSheet(),

@@ -1,6 +1,6 @@
 import { installUsageHook } from '../usage/install.ts';
 import { constants } from 'node:fs';
-import { access, lstat, readFile, stat } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { adoptMain } from '../accounts/config.ts';
@@ -15,7 +15,7 @@ import {
   resumeRecovery,
   stopRecovery,
 } from './recovery.ts';
-import { daemonPaths, readIdentity, sameProcess, terminate } from './state.ts';
+import { daemonPaths, readIdentity } from './state.ts';
 
 type Backend = 'launchd' | 'systemd' | 'shell';
 const service = 'dojo.service';
@@ -259,80 +259,11 @@ export async function stopInstalledDaemon(context: Context): Promise<void> {
   }
 }
 
-async function directoryExists(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
-async function oldProcess(context: Context, path: string, expected: string[]) {
-  try {
-    if (!(await lstat(path)).isFile())
-      throw new Error(`Unexpected old Dojo process record at ${path}.`);
-    const identity = await readIdentity(context, path);
-    if (!identity) return undefined;
-    const command = await readFile(`/proc/${identity.pid}/cmdline`, 'utf8');
-    const args = command.split('\0').filter(Boolean);
-    if (!(await sameProcess(context, identity))) return undefined;
-    if (
-      args.length !== expected.length ||
-      !args.every((value, index) => value === expected[index])
-    ) {
-      throw new Error(`Could not verify ownership of the old Dojo process in ${path}.`);
-    }
-    return identity;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
-}
-
-async function stopOldDojo(context: Context, directory: string): Promise<void> {
-  const executable = context.paths.executable;
-  const recovery = await oldProcess(context, join(directory, 'recovery.pid.json'), [
-    executable,
-    '--no-update',
-    '--json',
-    'daemon',
-    'recovery',
-    'run',
-  ]);
-  const daemonArgs = [executable, 'daemon', 'run'];
-  // Check both records before stopping either service, then recheck the daemon once the watchdog is gone.
-  await oldProcess(context, join(directory, 'pid.json'), daemonArgs);
-  // The old recovery process can start another daemon until it has stopped.
-  if (recovery) {
-    await terminate(context, recovery);
-    if (await sameProcess(context, recovery))
-      throw new Error('The old Dojo recovery process is still running.');
-  }
-  const daemon = await oldProcess(context, join(directory, 'pid.json'), daemonArgs);
-  if (daemon) {
-    await terminate(context, daemon);
-    if (await sameProcess(context, daemon))
-      throw new Error('The old Dojo daemon is still running.');
-  }
-}
-
-export async function retireLegacyService(context: Context): Promise<void> {
-  if (process.platform !== 'linux') return;
-  const oldDirectory = join(context.paths.home, '.config', 'dojo', 'daemon');
-  const edits = await planRecoveryHooks(context, false, true);
-  await stopOldDojo(context, oldDirectory);
-  for (const edit of edits) await writeManagedFile(edit.path, edit.text, edit.mode);
-}
-
 export async function prepareInstalledAccounts(
   context: Context,
   newExecutable = true,
 ): Promise<void> {
-  const firstInstall =
-    newExecutable &&
-    !(await readManagedFile(installedMarker(context))) &&
-    !(await directoryExists(join(context.paths.home, '.config', 'dojo')));
+  const firstInstall = newExecutable && !(await readManagedFile(installedMarker(context)));
   await adoptMain(context, firstInstall);
 }
 
@@ -342,7 +273,7 @@ export async function installDaemon(context: Context): Promise<Backend> {
   try {
     const backend = await serviceBackend(context);
     const home = context.paths.home;
-    const edits = backend === 'shell' ? await planRecoveryHooks(context, true) : [];
+    const edits = backend === 'shell' ? await planRecoveryHooks(context) : [];
     await prepareInstalledAccounts(context);
     try {
       await installUsageHook(context);

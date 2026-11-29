@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { identifyProduct, existingServiceEvidence, type Lineage } from '../core/product.ts';
+import { identifyProduct, existingServiceEvidence, productId } from '../core/product.ts';
 import { parsePeerStatus } from './peer-status.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,9 +19,10 @@ import type { RunResult } from '../core/runner.ts';
 import { compareVersions, releaseVersionSchema } from '../core/update.ts';
 
 const executable = '"$HOME/.local/bin/dojo"';
-// Version is side-effect-free even on earlier Dojo builds. Only a positively identified current binary receives operational commands.
+// Only a positively identified Dojo binary receives operational commands.
+const identityPrefix = `{"product":"${productId}","version":"`;
 const currentProductGuard = `info=$(DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null) || exit 1
-case "$info" in '{"product":"dojo-next","version":"'*) ;; *) exit 1;; esac`;
+case "$info" in '${identityPrefix}'*) ;; *) exit 1;; esac`;
 const connectionOptions = ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes'];
 
 function shellQuote(value: string): string {
@@ -83,7 +84,7 @@ async function checkedSsh(
 async function inspectVersion(
   context: Context,
   host: string,
-): Promise<{ target: PlatformTarget; version?: string; lineage?: Lineage }> {
+): Promise<{ target: PlatformTarget; missing: boolean; version?: string }> {
   const script = `set -eu
 uname -sm
 if [ ! -e ${executable} ] && [ ! -L ${executable} ]; then
@@ -91,12 +92,8 @@ if [ ! -e ${executable} ] && [ ! -L ${executable} ]; then
   exit 0
 fi
 if [ ! -f ${executable} ] || [ ! -x ${executable} ] || [ -L ${executable} ]; then echo unknown; exit 0; fi
-export DOJO_NO_UPDATE=1
-info=$(${executable} --json version 2>/dev/null) || info=''
-if [ -z "$info" ]; then info=$(${executable} version 2>/dev/null) || info=unknown; fi
-printf '%s\\n' "$info"
-case "$info" in '{'*) ;; *) ${executable} --help 2>/dev/null || : ;; esac`;
-  const [machine, raw = '', ...help] = (
+DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null || echo unknown`;
+  const [machine, raw = ''] = (
     await checkedSsh(context, host, script, 20_000, 'inspect the remote installation')
   ).split(/\r?\n/);
   const target =
@@ -106,27 +103,26 @@ case "$info" in '{'*) ;; *) ${executable} --help 2>/dev/null || : ;; esac`;
         ? 'darwin-arm64'
         : undefined;
   if (!target) throw new Error(`${host} must be Linux x86_64 or macOS arm64.`);
-  return raw === 'missing' ? { target } : { target, ...identifyProduct(raw, help.join('\n')) };
+  return { target, missing: raw === 'missing', version: identifyProduct(raw)?.version };
 }
 
 export interface HostInspection {
   target: PlatformTarget;
-  lineage?: Lineage;
-  state: 'missing' | 'legacy' | 'ready' | 'stopped' | 'incompatible';
+  state: 'missing' | 'ready' | 'stopped' | 'incompatible';
   version?: string;
 }
 
 export function hostObservation(host: HostInspection): string {
-  return [host.target, host.state, host.version ?? '-', host.lineage ?? '-'].join(':');
+  return [host.target, host.state, host.version ?? '-'].join(':');
 }
 
 export async function inspectHost(context: Context, value: string): Promise<HostInspection> {
   const host = sshAlias(value);
-  const found = await inspectVersion(context, host);
-  if (!found.lineage) return { ...found, state: 'missing' };
-  if (found.lineage === 'unknown' || !found.version) return { ...found, state: 'incompatible' };
-  if (found.lineage !== 'current') return { ...found, state: 'legacy' };
-  const major = Number(found.version.split('.')[0]);
+  const { target, missing, version } = await inspectVersion(context, host);
+  if (missing) return { target, state: 'missing' };
+  if (!version) return { target, state: 'incompatible' };
+  const found = { target, version };
+  const major = Number(version.split('.')[0]);
   try {
     const status = parsePeerStatus(await remoteStatus(context, host));
     if (status.daemon === null) return { ...found, state: 'stopped' };
@@ -156,7 +152,6 @@ async function shipRelease(
   bundle?: LocalBundle,
   installed?: string,
   alreadyReady = false,
-  replaceLegacy = false,
 ): Promise<void> {
   const version = releaseVersionSchema.parse(context.version);
   const fromDir = bundle?.directory;
@@ -231,14 +226,14 @@ test "$(digest "$candidate")" = ${shellQuote(asset.sha256)}
 chmod 700 "$candidate"
 test "$(DOJO_NO_UPDATE=1 "$candidate" version)" = ${shellQuote(version)}
 identity=$(DOJO_NO_UPDATE=1 "$candidate" --json version)
-case "$identity" in ${shellQuote('{"product":"dojo-next","version":"' + version + '"')}*) ;; *) exit 1;; esac
+case "$identity" in ${shellQuote(identityPrefix + version + '"')}*) ;; *) exit 1;; esac
 ${
   fromDir
     ? `manifest="$HOME/${remoteDirectory}/manifest.json"
 printf '%s\\n' ${shellQuote(JSON.stringify(manifest))} > "$manifest"
-DOJO_NO_UPDATE=1 "$candidate" bootstrap-install --manifest "$manifest"${replaceLegacy ? ' --replace-legacy' : ''}
+DOJO_NO_UPDATE=1 "$candidate" bootstrap-install --manifest "$manifest"
 test "$(digest ${executable})" = ${shellQuote(asset.sha256)}`
-    : `exec "$candidate" bootstrap-install${replaceLegacy ? ' --replace-legacy' : ''}`
+    : `exec "$candidate" bootstrap-install`
 }`;
     await checkedSsh(
       context,
@@ -272,7 +267,6 @@ export async function addHost(
   fromDir?: string,
   mode: 'auto' | 'connect' | 'start' | 'install' = fromDir === undefined ? 'auto' : 'install',
   expectedHost?: string,
-  replaceLegacy = false,
 ): Promise<void> {
   const host = sshAlias(value);
   const found = await inspectHost(context, host);
@@ -280,13 +274,9 @@ export async function addHost(
     throw new Error(
       'The remote installation changed after the check. Check the host and confirm the current state.',
     );
-  if (found.lineage === 'unknown')
+  if (found.state !== 'missing' && !found.version)
     throw new Error(
       'The remote executable could not be identified as Dojo. Its files were preserved.',
-    );
-  if (found.state === 'legacy' && !replaceLegacy)
-    throw new Error(
-      'An earlier Dojo installation is present. Use --install --replace-legacy to intentionally replace it; active connections may disconnect.',
     );
   let bundle: LocalBundle | undefined;
   if (found.state === 'ready' && mode !== 'install') {
@@ -302,19 +292,10 @@ export async function addHost(
     if ((await inspectHost(context, host)).state !== 'ready')
       throw new Error('The remote daemon did not become ready.');
   } else {
-    if (
-      found.lineage === 'current' &&
-      found.version &&
-      compareVersions(found.version, context.version) > 0
-    )
+    if (found.version && compareVersions(found.version, context.version) > 0)
       throw new Error(`A newer Dojo version is installed on ${host}. Nothing was replaced.`);
     bundle = await localBundle(context, fromDir);
-    if (
-      bundle ||
-      found.state === 'legacy' ||
-      !found.version ||
-      compareVersions(found.version, context.version) < 0
-    ) {
+    if (bundle || !found.version || compareVersions(found.version, context.version) < 0) {
       await shipRelease(
         context,
         host,
@@ -322,7 +303,6 @@ export async function addHost(
         bundle,
         found.version,
         found.state === 'ready',
-        replaceLegacy,
       );
     } else {
       await checkedSsh(
@@ -333,8 +313,7 @@ export async function addHost(
         'install its daemon',
       );
     }
-    const checked = await inspectVersion(context, host);
-    const installed = checked.lineage === 'current' ? checked.version : undefined;
+    const installed = (await inspectVersion(context, host)).version;
     if (
       !installed ||
       (bundle ? installed !== context.version : compareVersions(installed, context.version) < 0)

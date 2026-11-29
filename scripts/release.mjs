@@ -7,13 +7,9 @@ import { spawnSync } from 'node:child_process';
 const defaultRepository = readFileSync('apps/cli/src/core/releases.ts', 'utf8').match(
   /defaultReleaseRepository = '([^']+)'/,
 )?.[1];
-const repository = process.env.DOJO_NEXT_RELEASE_REPOSITORY ?? defaultRepository;
-if (
-  !repository ||
-  repository.toLowerCase() === 'kzn-code/dojo' ||
-  !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repository)
-)
-  throw new Error('DOJO_NEXT_RELEASE_REPOSITORY must be a GitHub owner/repository.');
+const repository = process.env.DOJO_RELEASE_REPOSITORY ?? defaultRepository;
+if (!repository || !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repository))
+  throw new Error('DOJO_RELEASE_REPOSITORY must be a GitHub owner/repository.');
 const { version, releaseStage } = JSON.parse(readFileSync('apps/cli/package.json', 'utf8'));
 if (!['stable', 'prerelease'].includes(releaseStage)) throw new Error('Invalid release stage.');
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version.');
@@ -43,18 +39,14 @@ const info = spawnSync(resolve(`dist/dojo-${hostTarget}`), ['--json', 'version']
   timeout: 15_000,
 });
 const identity = info.status === 0 ? JSON.parse(info.stdout) : {};
-if (
-  identity.product !== 'dojo-next' ||
-  identity.version !== version ||
-  identity.stage !== releaseStage
-)
+if (identity.product !== 'dojo' || identity.version !== version || identity.stage !== releaseStage)
   throw new Error(
     'The compiled executable does not match this product, version and release stage.',
   );
 const prerelease = releaseStage === 'prerelease';
 let manifest = {
   schema: 1,
-  product: 'dojo-next',
+  product: 'dojo',
   stage: releaseStage,
   version,
   published_at: new Date().toISOString(),
@@ -175,7 +167,7 @@ try {
   } else {
     writeFileSync(
       'dist/release-notes.md',
-      `Dojo CLI ${version}.\n\nInstall with the attached install.sh (private repositories require an authenticated GitHub CLI).\n`,
+      `Dojo CLI ${version}.\n\nInstall with the attached install.sh.\n`,
     );
     checked([
       'release',

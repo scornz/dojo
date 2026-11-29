@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { chmod, copyFile, lstat, mkdir, rename, rm } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import { createContext, type Context } from './context.ts';
@@ -22,7 +22,6 @@ export async function installBootstrap(
   source = process.execPath,
   manifestPath?: string,
   rememberSource = false,
-  replaceLegacy = false,
 ): Promise<void> {
   releaseVersionSchema.parse(context.version);
   const sourceBundle =
@@ -41,7 +40,6 @@ export async function installBootstrap(
   if (!release) throw new Error('Another Dojo process is installing an update. Try again.');
   let temporary: string | undefined;
   let installed: string | undefined;
-  let legacyUnlock: (() => Promise<void>) | undefined;
   try {
     const existing = await lstat(context.paths.executable).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
@@ -65,54 +63,21 @@ export async function installBootstrap(
       ? await probeExecutable(context, context.paths.executable)
       : undefined;
     installed = previous?.version;
-    if (existing && (!installed || previous?.lineage === 'unknown'))
+    if (existing && !installed)
       throw new Error(
         'The existing executable could not be identified as Dojo. Its files were preserved.',
       );
-    const earlier = previous?.lineage === 'pilot' || previous?.lineage === 'legacy';
-    if (earlier && !replaceLegacy)
+    const stamp = (await readJson(context.paths.updateStamp)) as
+      | { pinned_version?: unknown }
+      | undefined;
+    if (typeof stamp?.pinned_version === 'string' && stamp.pinned_version !== context.version)
       throw new Error(
-        'An earlier Dojo installation occupies this path. Use --replace-legacy to intentionally replace it; active connections may disconnect.',
+        'The installed release pin conflicts with this preview. No binary was replaced.',
       );
-    if (
-      previous?.lineage === 'legacy' &&
-      (await lstat(join(context.paths.home, '.config', 'dojo')).catch(
-        (e: NodeJS.ErrnoException) => {
-          if (e.code !== 'ENOENT') throw e;
-        },
-      ))
-    ) {
-      legacyUnlock = await acquireLock(join(context.paths.home, '.config', 'dojo', 'update.lock'));
-      if (!legacyUnlock)
-        throw new Error(
-          'The earlier Dojo updater is active. Retry the replacement when it finishes.',
-        );
-    }
-    const inheritedStamp =
-      previous?.lineage === 'legacy'
-        ? join(context.paths.home, '.config', 'dojo', 'update-stamp.json')
-        : previous?.lineage === 'pilot'
-          ? join(context.paths.config, 'update-stamp.json')
-          : undefined;
-    for (const path of [context.paths.updateStamp, ...(inheritedStamp ? [inheritedStamp] : [])]) {
-      const stamp = (await readJson(path)) as { pinned_version?: unknown } | undefined;
-      if (
-        typeof stamp?.pinned_version === 'string' &&
-        (path === inheritedStamp || stamp.pinned_version !== context.version)
-      )
-        throw new Error(
-          'The installed release pin conflicts with this preview. No binary was replaced.',
-        );
-    }
-    if (
-      previous?.lineage === 'current' &&
-      installed &&
-      compareVersions(installed, context.version) > 0
-    )
+    if (installed && compareVersions(installed, context.version) > 0)
       throw new Error('A newer Dojo version is installed. No binary was replaced.');
     const replace =
       !installed ||
-      earlier ||
       (asset
         ? (await fileDigest(context.paths.executable)) !== asset.sha256
         : installed !== context.version);
@@ -135,11 +100,7 @@ export async function installBootstrap(
           'The installed executable changed during verification. Retry before replacing it.',
         );
       let stopped = false;
-      if (previous?.lineage === 'legacy') {
-        const { retireLegacyService } = await import('../daemon/install.ts');
-        await retireLegacyService(context);
-      }
-      if (installed && previous?.lineage !== 'legacy') {
+      if (installed) {
         const { daemonStatus } = await import('../daemon/control.ts');
         if ((await daemonStatus(context)).daemon) {
           const { stopInstalledDaemon } = await import('../daemon/install.ts');
@@ -167,11 +128,7 @@ export async function installBootstrap(
     if (asset && (rememberSource || replace)) await defaultPreviewUpdates(context);
   } finally {
     if (temporary) await rm(temporary, { force: true });
-    try {
-      await legacyUnlock?.();
-    } finally {
-      await release();
-    }
+    await release();
   }
   const result = await context.runner.spawn([context.paths.executable, 'daemon', 'install'], {
     cwd: context.paths.home,

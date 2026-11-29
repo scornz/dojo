@@ -79,7 +79,7 @@ try {
       const {join}=await import('node:path');
       const context=createContext();const directory=join(context.paths.config,'daemon');
       await mkdir(directory,{recursive:true});
-      const server=createServer(socket=>socket.once('data',()=>socket.end(JSON.stringify({ok:true,result:{schema:1,host:'fixture',updatedAt:new Date().toISOString(),daemon:{pid:42,version:context.version,product:'dojo-next'},accounts:[{tool:'codex',name:'main',email:'fixture@example.invalid',auth:'signed_in',server:{state:'unavailable'}}]}})+'\\n')));
+      const server=createServer(socket=>socket.once('data',()=>socket.end(JSON.stringify({ok:true,result:{schema:1,host:'fixture',updatedAt:new Date().toISOString(),daemon:{pid:42,version:context.version,product:'dojo'},accounts:[{tool:'codex',name:'main',email:'fixture@example.invalid',auth:'signed_in',server:{state:'unavailable'}}]}})+'\\n')));
       await new Promise(resolve=>server.listen(join(directory,'control.sock'),resolve));
       try { console.log(JSON.stringify((await readDashboard(context)).hosts[0].status.accounts[0].desktop)); }
       finally {server.close();}

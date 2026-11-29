@@ -3,72 +3,40 @@ import { readJson } from './files.ts';
 import { z } from 'zod';
 import type { Context } from './context.ts';
 
-export const productId = 'dojo-next';
+export const productId = 'dojo';
 export const productVersion = z.string().regex(/^\d+\.\d+\.\d+$/);
 const identity = z.object({
   product: z.literal(productId),
   version: productVersion,
   stage: z.enum(['prerelease', 'stable']).optional(),
 });
-export type Lineage = 'current' | 'pilot' | 'legacy' | 'unknown';
-export type ProductProbe = { lineage: Lineage; version?: string; stage?: 'prerelease' | 'stable' };
+export type ProductIdentity = z.infer<typeof identity>;
 
-export function identifyProduct(output: string, help = ''): ProductProbe {
+// Returns the identity a current Dojo prints for `--json version`, or nothing for any other program.
+export function identifyProduct(output: string): ProductIdentity | undefined {
   try {
     const value = identity.safeParse(JSON.parse(output));
-    if (value.success)
-      return { lineage: 'current', version: value.data.version, stage: value.data.stage };
+    if (value.success) return value.data;
   } catch {
-    /* Earlier binaries print only the semantic version. */
+    /* Another program. */
   }
-  const parsed = productVersion.safeParse(output.trim());
-  if (!parsed.success) return { lineage: 'unknown' };
-  const version = parsed.data;
-  if (
-    version === '2.0.0' &&
-    help.includes('A local launcher for Claude and Codex accounts.') &&
-    /^\s+host\b/m.test(help) &&
-    /^\s+session\b/m.test(help) &&
-    /^\s+daemon\b/m.test(help)
-  )
-    return { lineage: 'pilot', version };
-  if (
-    version.startsWith('1.') &&
-    help.includes('Open the dojo app, set up your laptop, and manage Kaizen devboxes.') &&
-    /^\s+--no-open\s+Serve the dojo app from this command and print its URL$/m.test(help) &&
-    /^\s+devbox\s+Create and manage your Coder devboxes$/m.test(help) &&
-    /^\s+status\s+Show your setup and a table of your devboxes\b/m.test(help)
-  )
-    return { lineage: 'legacy', version };
-  return { lineage: 'unknown', version };
+  return undefined;
 }
 
-export async function probeExecutable(context: Context, file: string): Promise<ProductProbe> {
-  const run = async (args: string[]) => {
-    const r = await context.runner.spawn([file, ...args], {
-      env: { ...context.env, DOJO_NO_UPDATE: '1' },
-      signal: context.signal,
-      timeoutMs: 10_000,
-    });
-    return r.code === 0 ? r.stdout.trim() : '';
-  };
-  const raw = await run(['--json', 'version']);
-  const preliminary = identifyProduct(raw);
-  if (preliminary.lineage === 'current') return preliminary;
-  const version = preliminary.version ?? (await run(['version']));
-  return identifyProduct(
-    version,
-    productVersion.safeParse(version).success ? await run(['--help']) : '',
-  );
+export async function probeExecutable(
+  context: Context,
+  file: string,
+): Promise<ProductIdentity | undefined> {
+  const r = await context.runner.spawn([file, '--json', 'version'], {
+    env: { ...context.env, DOJO_NO_UPDATE: '1' },
+    signal: context.signal,
+    timeoutMs: 10_000,
+  });
+  return r.code === 0 ? identifyProduct(r.stdout.trim()) : undefined;
 }
 
 // A missing destination is not a fresh installation when an earlier service can still launch it.
-export const existingServiceEvidence = `[ -d "$HOME/.config/dojo" ] || [ -e "$HOME/.config/systemd/user/dojo.service" ] || [ -e "$HOME/Library/LaunchAgents/local.dojo.daemon.plist" ] || [ -e "$HOME/.dojo/daemon/installed" ] || [ -S "$HOME/.dojo/daemon/control.sock" ] || command -v dojo >/dev/null 2>&1 || {
-  for hook in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.tmux.conf.local"; do
-    if [ -f "$hook" ] && [ ! -L "$hook" ] && grep -Fqx '# >>> dojo recovery >>>' "$hook"; then exit 0; fi
-  done
-  exit 1
-}`;
+export const existingServiceEvidence = `[ -e "$HOME/.config/systemd/user/dojo.service" ] || [ -e "$HOME/Library/LaunchAgents/local.dojo.daemon.plist" ] || [ -e "$HOME/.dojo/daemon/installed" ] || [ -S "$HOME/.dojo/daemon/control.sock" ] || command -v dojo >/dev/null 2>&1 || exit 1`;
 
 export async function installedEntry(context: Context): Promise<boolean> {
   try {
@@ -112,7 +80,7 @@ export async function guardAlternateService(context: Context, drainingStop = fal
     );
   try {
     const installed = await probeExecutable(context, context.paths.executable);
-    if (installed.lineage !== 'current' || installed.version !== context.version) throw error();
+    if (installed?.version !== context.version) throw error();
   } catch (failure) {
     if ((failure as NodeJS.ErrnoException).code !== 'ENOENT') throw failure;
     const { daemonStatus } = await import('../daemon/control.ts');

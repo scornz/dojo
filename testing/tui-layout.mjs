@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { logo } from '../apps/cli/src/tui/brand.ts';
 import { pages } from '../apps/cli/src/tui/screen.ts';
+import { columns } from '../apps/cli/src/tui/view-canvas.ts';
 import { renderView } from '../apps/cli/src/tui/view.ts';
 
 const control = (id, label) => ({ id, label });
-const names = ['MacBook', 'coder.forest', 'coder.harbor'];
+const names = ['MacBook', 'cloud.forest', 'cloud.harbor'];
 const placement = names.map((name, i) => ({
   link: control('host:' + i, name),
   profile: control('profile:' + i, 'Manage profile'),
@@ -77,7 +79,7 @@ for (const size of [
 
   const host = {
     ...account,
-    title: 'coder.harbor',
+    title: 'cloud.harbor',
     links: {
       title: 'Accounts on this host',
       rows: [
@@ -106,7 +108,7 @@ for (const size of [
 
   const profile = {
     title: 'lab',
-    subtitle: 'Claude · coder.harbor',
+    subtitle: 'Claude · cloud.harbor',
     fields: [{ label: 'CLI sign-in', value: 'Signed in' }],
     actions: [control('projects', 'Remote Control projects')],
   };
@@ -139,3 +141,109 @@ for (const size of [
 console.log(
   'PASS three tabs, stable Identity/Host links and shared Profile Back geometry at 80x24 and 108x32',
 );
+
+for (const line of [...logo.wordmark, ...logo.scene(0)]) assert.equal(columns(line), logo.width);
+assert.match(logo.scene(0)[1], /C X │─+│ {5}│/);
+assert.match(logo.scene(logo.frames - 1)[1], /C X │─+│ C X │/);
+assert.ok(
+  Array.from({ length: logo.frames }, (_, frame) => logo.scene(frame)[1]).some((line) =>
+    /─[cx]─/.test(line),
+  ),
+);
+const guide = (step, extra = {}) => ({
+  ...data,
+  rows: [],
+  selected: undefined,
+  panel: {
+    kind: 'welcome',
+    title: 'Welcome to Dojo',
+    fields: [],
+    actions: [],
+    guide: {
+      step,
+      total: 4,
+      intro: 'Dojo shows your Claude and Codex accounts, usage and sessions across your machines.',
+      rows: [
+        { label: 'Account', value: 'One Claude or Codex sign-in, like you@work.com.' },
+        { label: 'Profile', value: 'An account saved on one machine. main is the default.' },
+        { label: 'Host', value: 'Another machine you reach over SSH.' },
+      ],
+      back: control('guide:back', 'Skip'),
+      next: control('guide:next', 'Next'),
+      ...extra,
+    },
+  },
+});
+for (const size of [
+  { width: 100, height: 30 },
+  { width: 80, height: 24 },
+  { width: 60, height: 20 },
+  { width: 40, height: 14 },
+]) {
+  const first = renderView(guide(0, { logo: 0 }), size);
+  const screen = text(first);
+  assert.ok(screen.split('\n').every((line) => columns(line) <= size.width));
+  assert.match(screen, /Welcome to Dojo/);
+  assert.match(screen, /1 of 4/);
+  assert.match(screen, /\[Esc\] Close/);
+  assert.equal(screen.includes('▄▀▀▀█ ▄▀▀▀▄'), size.height >= 24, 'logo at ' + size.width);
+  assert.equal(screen.includes('Enlarge to see all'), size.height < 20);
+  const back = find(first, 'guide:back');
+  const next = find(first, 'guide:next');
+  assert.equal(back.y, next.y);
+  assert.ok(back.x + back.width < next.x);
+  if (size.width >= 80) {
+    assert.match(screen, /│ C X │|│ ● ● │/);
+    const settled = text(renderView(guide(0, { logo: logo.frames }), size));
+    assert.equal((settled.match(/●/g) ?? []).length, 4);
+    assert.equal((screen.match(/●/g) ?? []).length, 2);
+  }
+  const accounts = renderView(
+    guide(1, {
+      back: control('guide:back', 'Back'),
+      action: control('guide:action', 'Add account'),
+      note: 'Have another sign-in, like work and personal? Choose Add account.',
+    }),
+    size,
+  );
+  const action = find(accounts, 'guide:action');
+  const forward = find(accounts, 'guide:next');
+  assert.ok(action.y === forward.y && action.x + action.width < forward.x);
+  const done = renderView(
+    guide(3, {
+      columns: true,
+      rows: [
+        { label: '↑ ↓', value: 'Move' },
+        { label: '1 2 3', value: 'Overview, Sessions, Hosts' },
+        { label: 'Esc', value: 'Go back' },
+        { label: 'q', value: 'Quit' },
+      ],
+    }),
+    size,
+  );
+  const paired = text(done)
+    .split('\n')
+    .some((line) => line.includes('Move') && line.includes('Go back'));
+  assert.equal(paired, size.width >= 80);
+}
+const narrow = renderView(
+  guide(2, {
+    back: control('guide:back', 'Back'),
+    action: control('guide:action', 'Connect a host'),
+  }),
+  { width: 38, height: 14 },
+);
+assert.ok(find(narrow, 'guide:action').y < find(narrow, 'guide:next').y);
+const hosts = {
+  ...data,
+  page: 'hosts',
+  rows: [{ id: 'local', title: 'fixture · local', subtitle: '2 profiles' }],
+  selected: 'local',
+  hint: 'Press a to connect another machine over SSH.',
+};
+for (const size of [
+  { width: 80, height: 24 },
+  { width: 108, height: 32 },
+])
+  assert.match(text(renderView(hosts, size)), /Press a to connect another machine over SSH\./);
+console.log('PASS Get started guide layout, logo frames and empty-page hints from 40x14 to 100x30');

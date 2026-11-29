@@ -1,5 +1,5 @@
 import { loadThemes, saveReducedMotion, saveTheme, saveWelcomeSeen } from './theme.ts';
-import { infoArt } from './brand.ts';
+import { infoArt, logo } from './brand.ts';
 import { localBundle, rememberedBundle } from '../core/bundle.ts';
 import { automaticUpdates, setAutomaticUpdates } from '../core/update-policy.ts';
 import { listSshAliases } from '../hosts/aliases.ts';
@@ -253,12 +253,11 @@ export async function runTui(context: Context): Promise<void> {
         panelStarted = now;
       }
       const infoVisible = panel === 'info' && width >= 71 && height >= infoArt.height + 9;
-      const welcomeVisible = panel === 'welcome' && width >= 48 && height >= 18;
-      const welcomeFrame = Math.floor((now - panelStarted) / 65);
+      const logoVisible = panel === 'welcome' && width >= 48 && height >= 18;
+      const logoFrame = Math.floor((now - panelStarted) / logo.intervalMs);
       ui.art =
         infoVisible && !reduced ? Math.floor((now - panelStarted) / infoArt.intervalMs) : undefined;
-      ui.welcomeStep =
-        welcomeVisible && !reduced && welcomeFrame < 5 ? welcomeFrame + 1 : undefined;
+      ui.logoFrame = logoVisible && !reduced && logoFrame < logo.frames - 1 ? logoFrame : undefined;
       const model = ui.model();
       displayed = new Map();
       const meter = (key: string, metric: Metric) => {
@@ -297,7 +296,7 @@ export async function runTui(context: Context): Promise<void> {
       const delay = Math.min(
         progress < 1 ? 24 : Infinity,
         ui.art !== undefined ? infoArt.intervalMs : Infinity,
-        ui.welcomeStep !== undefined ? 65 : Infinity,
+        ui.logoFrame !== undefined ? logo.intervalMs : Infinity,
         activityTick,
         expiry > 0 ? expiry + 1 : Infinity,
       );
@@ -519,6 +518,7 @@ export async function runTui(context: Context): Promise<void> {
               'good',
             );
           }
+          ui.resumeGuide();
           if (interactive) enter();
           paint(true);
           refresh(true);

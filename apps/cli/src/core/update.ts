@@ -199,8 +199,7 @@ async function runUpdate(context: Context, options: UpdateOptions = {}): Promise
       const candidate = identifyProduct(smoke.stdout);
       if (
         smoke.code !== 0 ||
-        candidate.lineage !== 'current' ||
-        candidate.version !== manifest.version ||
+        candidate?.version !== manifest.version ||
         candidate.stage !== manifest.stage
       )
         throw new Error(
@@ -209,7 +208,7 @@ async function runUpdate(context: Context, options: UpdateOptions = {}): Promise
       await chmod(temporary, 0o755);
       context.signal.throwIfAborted();
       const incumbent = await probeExecutable(context, context.paths.executable);
-      if (incumbent.lineage !== 'current' || incumbent.version !== context.version)
+      if (incumbent?.version !== context.version)
         throw new Error(
           'The installed executable does not match the running product and version. Use the verified installer.',
         );

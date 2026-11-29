@@ -75,20 +75,11 @@ export function buildProgram(context: Context): Command {
   program
     .command('bootstrap-install', { hidden: true })
     .option('--manifest <file>', 'Install the explicitly selected verified local bundle')
-    .option('--replace-legacy', 'Intentionally replace a recognized earlier Dojo installation')
     .option('--remember-bundle', 'Keep the local archive folder for adding hosts')
-    .action(
-      async (options: { manifest?: string; rememberBundle?: boolean; replaceLegacy?: boolean }) => {
-        const { installBootstrap } = await import('../core/install.ts');
-        await installBootstrap(
-          context,
-          process.execPath,
-          options.manifest,
-          options.rememberBundle,
-          options.replaceLegacy,
-        );
-      },
-    );
+    .action(async (options: { manifest?: string; rememberBundle?: boolean }) => {
+      const { installBootstrap } = await import('../core/install.ts');
+      await installBootstrap(context, process.execPath, options.manifest, options.rememberBundle);
+    });
   program
     .command('update')
     .description('Install a verified Dojo release')
