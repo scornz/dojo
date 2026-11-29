@@ -1,5 +1,4 @@
 import { realpath } from 'node:fs/promises';
-import { createInterface } from 'node:readline/promises';
 import { hostname } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { Option, type Command } from 'commander';
@@ -11,10 +10,14 @@ import { guardAlternateService, productId } from '../core/product.ts';
 import { daemonStatus } from '../daemon/control.ts';
 import {
   ProjectError,
+  askYes,
+  enableRemoteControl,
   projectFolders,
   planClaudeProjectChange,
   editClaudeProjects,
+  remoteControlNotice,
 } from '../daemon/claude-projects.ts';
+import { onHost } from '../daemon/diagnostics.ts';
 import { runRegisteredOnHost } from '../hosts/remote.ts';
 import { hostOption } from './host.ts';
 
@@ -26,6 +29,7 @@ const planSchema = z.object({
   folder: absolute,
   primary: absolute,
   change: z.boolean(),
+  remoteControl: z.boolean().optional(),
   expectedProjects: revision,
 });
 const listSchema = z.object({
@@ -129,6 +133,9 @@ async function list(context: Context, account: string, host?: string) {
     }),
   });
 }
+function interactive(context: Context, refusal: string) {
+  if (!process.stdin.isTTY || !process.stderr.isTTY || context.json) throw new Error(refusal);
+}
 async function confirmed(
   context: Context,
   account: string,
@@ -136,11 +143,10 @@ async function confirmed(
   action: RcAction,
   plan: z.infer<typeof planSchema>,
 ) {
-  if (!process.stdin.isTTY || !process.stderr.isTTY || context.json)
-    throw new Error(
-      'Project changes require confirmation. Use --yes to confirm the selected account, machine and folder.',
-    );
-  const reader = createInterface({ input: process.stdin, output: process.stderr });
+  interactive(
+    context,
+    'Project changes require confirmation. Use --yes to confirm the selected account, machine and folder.',
+  );
   const path = safeDisplay(plan.folder);
   const operation =
     action === 'remove'
@@ -152,28 +158,58 @@ async function confirmed(
           safeDisplay(plan.primary) +
           '.'
         : 'Trust ' + path + ' for Claude and serve it as an extra project.';
-  try {
-    const answer = await reader.question(
-      'Claude ' +
-        account +
-        ' on ' +
-        safeDisplay(host) +
-        '. ' +
-        operation +
-        (action === 'add' ? '' : ' Active connections to the previous server may disconnect.') +
-        ' Continue? [y/N] ',
-      { signal: AbortSignal.any([context.signal, AbortSignal.timeout(60000)]) },
-    );
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    reader.close();
-  }
+  return askYes(
+    context,
+    'Claude ' +
+      account +
+      ' on ' +
+      safeDisplay(host) +
+      '. ' +
+      operation +
+      (action === 'add' ? '' : ' Active connections to the previous server may disconnect.') +
+      (plan.remoteControl === false
+        ? ' This also enables Remote Control. ' + remoteControlNotice
+        : '') +
+      ' Continue?',
+  );
 }
 const accountOption = () => new Option('--account <email>', 'Claude account').default('main');
 export function registerRc(program: Command, context: Context) {
   const rc = program
     .command('rc')
     .description('Manage the project folders served by Claude Remote Control');
+  rc.command('enable')
+    .description('Turn on Remote Control for this account')
+    .addOption(accountOption())
+    .addOption(hostOption())
+    .option('--yes', 'Enable without prompting')
+    .action(async (o: { account: string; host?: string; yes?: boolean }) => {
+      const account = o.host ? undefined : await findAccount(context, o.account, 'claude');
+      const where =
+        'Claude ' +
+        (account?.email ?? (account?.name === 'main' ? 'default account' : o.account)) +
+        ' on ' +
+        safeDisplay(o.host ?? hostname());
+      if (!o.yes) {
+        interactive(
+          context,
+          'Enabling Remote Control requires confirmation. Use --yes to confirm.',
+        );
+        if (
+          !(await askYes(context, where + '. ' + remoteControlNotice + ' Enable Remote Control?'))
+        ) {
+          context.stdout('Remote Control unchanged.');
+          return;
+        }
+      }
+      if (o.host) await onPeer(context, o.host, ['enable', '--account', o.account, '--yes']);
+      else await enableRemoteControl(context, account!.name);
+      context.stdout(
+        context.json
+          ? JSON.stringify({ account: o.account, enabled: true })
+          : 'Remote Control is enabled for ' + where + '.',
+      );
+    });
   rc.command('list')
     .description('Show this account’s configured projects and server states')
     .addOption(accountOption())
@@ -199,7 +235,7 @@ export function registerRc(program: Command, context: Context) {
             p.state +
             ' · ' +
             safeDisplay(p.folder) +
-            (p.message ? ' · ' + safeDisplay(p.message) : ''),
+            (p.message ? ' · ' + safeDisplay(onHost(p.message, o.host)) : ''),
         );
     });
   for (const [action, description] of [
@@ -215,7 +251,7 @@ export function registerRc(program: Command, context: Context) {
         '--preview',
         'Show the canonical folder and current configuration without changing them',
       )
-      .option('--yes', 'Confirm this scoped project and trust change without prompting')
+      .option('--yes', 'Confirm the project, folder trust and Remote Control without prompting')
       .addOption(new Option('--expected-projects <revision>').hideHelp())
       .action(
         async (

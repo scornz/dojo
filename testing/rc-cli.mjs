@@ -91,6 +91,7 @@ try {
   const plan = await json('set-primary', raw, ...at, '--preview');
   assert.equal(plan.folder, work);
   assert.equal(plan.change, true);
+  assert.equal(plan.remoteControl, false);
   assert.equal(existsSync(join(peer, '.claude.json')), false);
   await assert.rejects(remote('set-primary', raw, ...at), /require confirmation/);
   await json(
@@ -113,9 +114,14 @@ try {
     remote('add', extra, ...at, '--yes', '--expected-projects', one.expectedProjects),
     /changed/,
   );
-  const trust = JSON.parse(await readFile(join(peer, '.claude.json'), 'utf8')).projects;
+  const settings = JSON.parse(await readFile(join(peer, '.claude.json'), 'utf8'));
+  assert.equal(settings.remoteDialogSeen, true);
+  const trust = settings.projects;
   assert.equal(trust[work].hasTrustDialogAccepted, true);
   assert.equal(trust[trap], undefined);
+  assert.equal(existsSync(join(home, '.claude.json')), false);
+  await assert.rejects(remote('enable', '--account', 'main'), /requires confirmation/);
+  assert.deepEqual(await json('enable', ...at, '--yes'), { account: 'main', enabled: true });
   assert.equal(existsSync(join(home, '.claude.json')), false);
   await rm(extra);
   await rename(extra + ' original', extra);
@@ -129,7 +135,7 @@ try {
   await assert.rejects(remote('list', '--host', 'unregistered'), /was removed|not registered/);
   assert.equal(existsSync(join(peer, '.dojo', 'daemon', 'control.sock')), false);
   console.log(
-    'PASS Claude RC CLI previews on the registered host; confirms exact paths, preserves trust and files, rejects stale confirmation and keeps stopped servers stopped',
+    'PASS Claude RC CLI previews on the registered host; confirms exact paths, records trust and Remote Control consent, preserves files, rejects stale confirmation and keeps stopped servers stopped',
   );
 } finally {
   await rm(root, { recursive: true, force: true });

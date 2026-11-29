@@ -103,7 +103,7 @@ export async function runSignIn(
   argv: string[],
   events: SignInEvents,
   remote?: { host: string; marker: string; command: string },
-): Promise<void> {
+): Promise<string | undefined> {
   context.signal.throwIfAborted();
   const name = tool === 'codex' ? 'Codex' : 'Claude';
   let url: URL | undefined,
@@ -111,8 +111,7 @@ export async function runSignIn(
     waitingForCode = false,
     pastePrompt = false,
     submitted = false,
-    providerDone = false,
-    incompatible = false;
+    providerDone = false;
   let last = '',
     pending = '',
     cancelled = false,
@@ -122,6 +121,7 @@ export async function runSignIn(
     slow = false;
   let issue: string | undefined;
   let connected = !remote;
+  let signedIn: string | undefined;
   let transportIssue: SignInIssue | undefined;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   const recovery = () =>
@@ -169,6 +169,14 @@ export async function runSignIn(
       }
       return;
     }
+    // Dojo answers with JSON naming the account it signed in.
+    if (complete && line.startsWith('{')) {
+      try {
+        const answer = JSON.parse(line);
+        if (typeof answer?.name === 'string') signedIn = answer.name;
+      } catch {}
+      return;
+    }
     if (line.startsWith('dojo: ')) {
       const fixed = Object.values(signInIssues).find((value) => line.slice(6) === value);
       if (fixed) issue = fixed;
@@ -201,7 +209,6 @@ export async function runSignIn(
       /(?:unknown|unrecognized|unsupported) command\s+['"]?(?:auth|login)\b/i.test(line)
     )
       issue = signInIssues.claudeLogin;
-    if (/unknown option.+--no-pair/i.test(line)) incompatible = true;
     // Dojo's own answer on which account was signed in, and what it did about it.
     if (
       /^dojo: (?:You signed in as |\S+@\S+ is already on this machine\.|No (?:Claude|Codex) account matches )/.test(
@@ -365,12 +372,11 @@ export async function runSignIn(
     if (code !== 0)
       throw new Error(
         (issue ??
-          (incompatible
-            ? 'Update Dojo on this host before using dashboard sign-in.'
-            : providerDone
-              ? 'The provider signed in, but Dojo could not verify or activate this account. Refresh its status.'
-              : name + ' exited before Dojo could verify this sign-in.')) + recovery(),
+          (providerDone
+            ? 'The provider signed in, but Dojo could not verify or activate this account. Refresh its status.'
+            : name + ' exited before Dojo could verify this sign-in.')) + recovery(),
       );
+    return signedIn;
   } finally {
     clearTimeout(connectTimer);
     clearTimeout(delayed);

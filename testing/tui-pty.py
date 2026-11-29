@@ -648,12 +648,18 @@ def run(binary):
             term.send(b"r")
             term.open_profile("work@example.invalid", "fixture · local")
             baseline_enter = term.raw.count(ENTER)
+            accounts[0]["rcConsent"] = False
             term.click("Sign in")
             term.wait_text("Browser return code")
             term.send(b"\x1b[200~SYNTHETIC_DOJO_BROWSER_RETURN\x1b[201~")
             term.wait_text("•••")
             term.send(b"\r")
             term.wait_text("Sign-in completed.")
+            # A Claude sign-in is followed by its Remote Control question.
+            term.wait_text("claude.ai/code")
+            term.send(b"\x1b")
+            term.until(lambda: not term.label("claude.ai/code"), "Remote Control question stayed open")
+            del accounts[0]["rcConsent"]
             assert b"SYNTHETIC_DOJO_BROWSER_RETURN" not in term.raw
             (home / "test-untrusted-link").touch()
             term.click("Sign in")
@@ -759,7 +765,7 @@ def run(binary):
     refresh_and_scroll(binary)
     rc_projects(binary)
     print(
-        "PASS compiled dashboard keyboard, mouse, resize, quota animation, idle behavior, modal cancellation, guided provider success/cancellation, private input, native shell handoff and terminal restoration"
+        "PASS compiled dashboard keyboard, mouse, resize, quota animation, idle behavior, modal cancellation, guided provider success/cancellation, Remote Control question after Claude sign-in, private input, native shell handoff and terminal restoration"
     )
 
 
@@ -870,6 +876,8 @@ def first_install_with_adopted_account(binary):
             accounts[:] = [
                 {**accounts[0], "name": "main", "email": "adopted@example.invalid"}
             ]
+            if choice == "Connect and finish":
+                accounts[0]["rcConsent"] = False
             config = home / ".dojo/config.toml"
             config.write_text(
                 'hosts = []\nhostFolder = ' + json.dumps(str(home))
@@ -892,6 +900,8 @@ def first_install_with_adopted_account(binary):
                         term.wait_text("Welcome to Dojo")
                         term.send(b"\r")
                         term.wait_text("Signed in as adopted@example.invalid · saved as main")
+                        term.wait_text("Control off")
+                        term.wait_text("Enable Remote Control")
                         term.send(b"\r")
                         term.wait_text("SSH config")
                         term.wait_text("ready-pilot")
@@ -932,7 +942,7 @@ def first_install_with_adopted_account(binary):
                 assert all(call in ("status", "sessions/list") for call in calls)
             finally:
                 listener.close()
-    print("PASS Get started guide: logo, keyboard and mouse steps, form return, host connect, durable close, reduced motion and small terminals")
+    print("PASS Get started guide: logo, keyboard and mouse steps, Remote Control prompt, form return, host connect, durable close, reduced motion and small terminals")
 
 
 def refresh_and_scroll(binary):
@@ -1056,6 +1066,7 @@ def rc_projects(binary):
                 "email": "work@example.invalid",
                 "auth": "signed_in",
                 "server": {"state": "running"},
+                "rcConsent": False,
                 "rcProjects": [
                     {"folder": "/srv/primary", "primary": True, "state": "running"},
                     {"folder": "/srv/extra", "primary": False, "state": "stopped"},
@@ -1108,6 +1119,15 @@ if "rc" not in arguments:
     print(status_file.read_text())
     sys.exit(0)
 operation = arguments[arguments.index("rc") + 1]
+if operation == "enable":
+    assert host == "projects-peer" and "--yes" in arguments
+    assert arguments[arguments.index("--account") + 1] == "main"
+    status = json.loads(status_file.read_text())
+    status["accounts"][0]["rcConsent"] = True
+    status_file.write_text(json.dumps(status))
+    (home / "enabled-rc").write_text("main")
+    print('{"account":"main","enabled":true}')
+    sys.exit(0)
 assert arguments[-2] == "--"
 folder = arguments[-1]
 assert arguments[arguments.index("--account") + 1] == ("main" if host=="projects-peer" else "forest")
@@ -1121,7 +1141,7 @@ if "--preview" in arguments:
     (home / "checked-project").write_text(operation + ":" + folder)
     (home / "checked-project-owner").write_text(host + "/" + arguments[arguments.index("--account") + 1])
     changed = not (operation == "set-primary" and canonical == primary)
-    print(json.dumps({"folder":canonical,"primary":primary,"change":changed,"expectedProjects":"a"*64}))
+    print(json.dumps({"folder":canonical,"primary":primary,"change":changed,"remoteControl":account.get("rcConsent",True),"expectedProjects":"a"*64}))
 else:
     assert folder == canonical and "--yes" in arguments
     assert arguments[arguments.index("--expected-projects") + 1] == "a"*64
@@ -1201,6 +1221,7 @@ else:
                 term.wait_text("/srv/projects/example folder")
                 assert (home / "checked-project").read_text() == "add:~/example folder"
                 assert (home / "checked-project-owner").read_text() == "projects-peer/main"
+                term.wait_text("enables Remote Control")
                 assert not mutation.exists()
                 if not commit:
                     term.send(b"\x1b")
@@ -1241,6 +1262,13 @@ else:
             ]
             term.send(b"\x1b")
             term.wait_text("CLI sign-in")
+            term.click("Enable Remote Control")
+            term.wait_text("claude.ai/code")
+            assert not (home / "enabled-rc").exists()
+            term.click("Enable Remote Control", last=True)
+            term.wait_text("Remote Control enabled.")
+            assert (home / "enabled-rc").read_text() == "main"
+            term.until(lambda: not term.label("Enable Remote Control"), "Consent button stayed")
             path = home / "project-status.json"
             offline = json.loads(path.read_text())
             offline["daemon"] = None
@@ -1265,7 +1293,7 @@ else:
         finally:
             term.close()
             listener.close()
-    print("PASS three-host account identity, bidirectional host/profile routes, scoped RC folders on two aliases, independent unsigned slots, stale route refusal and project confirmation")
+    print("PASS three-host account identity, bidirectional host/profile routes, scoped RC folders on two aliases, independent unsigned slots, stale route refusal, project confirmation and Remote Control consent")
 
 
 if __name__ == "__main__":

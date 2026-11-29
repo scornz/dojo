@@ -29,7 +29,9 @@ export type DashboardAction =
       host?: string;
       expectedProcess: string;
     }
-  | { kind: 'add-account'; tool: Tool; host?: string }
+  | { kind: 'enable-rc'; account: string; host?: string }
+  // dojo picks a new account's id. It is filled in once the account is added.
+  | { kind: 'add-account'; tool: Tool; host?: string; account?: string }
   | { kind: 'login'; tool: Tool; account: string; email?: string; host?: string }
   | { kind: 'remove-account' | 'desktop' | 'terminal'; tool: Tool; account: string }
   | {
@@ -60,7 +62,7 @@ export function signInCommand(action: SignInAction): string {
       : loginCommand({ tool: action.tool, name: action.account, email: action.email })
           .split(' ')
           .slice(1);
-  return [...words, ...(action.tool === 'codex' ? ['--no-pair'] : [])].join(' ');
+  return words.join(' ');
 }
 
 export function interactiveAction(action: DashboardAction): boolean {
@@ -73,6 +75,8 @@ function command(action: DashboardAction): string[] {
   switch (action.kind) {
     case 'refresh-claude-usage':
       return ['usage', 'refresh', 'claude', action.account, '--background'];
+    case 'enable-rc':
+      return ['rc', 'enable', '--account', action.account, '--yes'];
     case 'set-rc-primary':
     case 'add-rc-project':
     case 'remove-rc-project': {
@@ -187,16 +191,17 @@ export async function runDashboardAction(
   }
   if (action.kind === 'add-account' || action.kind === 'login') {
     if (!auth) throw new Error('Sign-in needs an active dashboard dialog.');
-    const login = [...args, '--no-pair'];
     const session =
-      remote === undefined ? undefined : await registeredLoginSession(context, remote, login);
-    return runSignIn(
+      remote === undefined ? undefined : await registeredLoginSession(context, remote, args);
+    const name = await runSignIn(
       context,
       action.tool,
-      session?.argv ?? [...launcher, ...login],
+      session?.argv ?? [...launcher, ...args],
       auth,
       session && { marker: session.marker, host: session.host, command: signInCommand(action) },
     );
+    if (action.kind === 'add-account') action.account = name;
+    return;
   }
   const result =
     remote === undefined

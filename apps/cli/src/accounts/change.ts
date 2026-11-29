@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { createContext, type Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonRequest } from '../daemon/control.ts';
+import { offerRemoteControl } from '../daemon/claude-projects.ts';
 import { startInstalledDaemon } from '../daemon/install.ts';
 import {
   accountPaths,
@@ -141,6 +142,7 @@ async function activate(context: Context, account: Account): Promise<boolean> {
     } catch {
       context.stderr('Claude usage status-line setup could not be completed.');
     }
+    await offerRemoteControl(context, account);
   }
   await startInstalledDaemon(context);
   const status = (await daemonRequest(context, 'reconcile', {

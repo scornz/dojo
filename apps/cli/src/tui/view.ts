@@ -668,7 +668,7 @@ function modal(d: Drawing, data: Modal): void {
   const controls =
     5 + data.fields.length * fieldHeight + actionRows + codeRows + Number(Boolean(data.error));
   const description = data.description
-    ? wrap(data.description, inner).slice(0, Math.min(3, Math.max(0, c.height - 4 - controls)))
+    ? wrap(data.description, inner).slice(0, Math.min(5, Math.max(0, c.height - 4 - controls)))
     : [];
   const height = Math.min(c.height - 4, controls + description.length);
   const y = Math.floor((c.height - height) / 2);

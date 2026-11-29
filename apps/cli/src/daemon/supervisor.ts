@@ -1,4 +1,4 @@
-import { projectFolders, type ProjectStatus } from './claude-projects.ts';
+import { projectFolders, remoteControlApproval, type ProjectStatus } from './claude-projects.ts';
 import { reconcileClaudeWorkers, stopClaudeWorkers } from './claude-workers.ts';
 import { productId } from '../core/product.ts';
 import { ClaudeUsageMonitor, type NativeUsageResult } from '../usage/native-claude.ts';
@@ -26,7 +26,13 @@ import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { ProfileMismatch, readAccountIdentity, readClaudeLogin } from '../accounts/identity.ts';
 import type { Context } from '../core/context.ts';
 import { writeJson } from '../core/files.ts';
-import { CodexServiceError, stopOwnedCodex, enableCodex, startCodex } from './providers.ts';
+import {
+  CodexServiceError,
+  stopOwnedCodex,
+  enableCodex,
+  startCodex,
+  hasRemoteControlConsent,
+} from './providers.ts';
 import { checkCodexEndpoint } from './providers.ts';
 import {
   inspectCodexRuntime,
@@ -83,6 +89,8 @@ export interface ServerStatus {
 }
 export interface AccountStatus extends Account {
   rcProjects?: ProjectStatus[];
+  // False when Claude has not been allowed to start Remote Control for this account yet.
+  rcConsent?: boolean;
   desktop?: { available: boolean; reason?: string };
   usage?: UsageReading;
   usageCollection?: UsageCollection;
@@ -569,15 +577,17 @@ export class Supervisor {
       }
       if (account.tool === 'claude') {
         this.ctx.signal.throwIfAborted();
-        const rcProjects = await reconcileClaudeWorkers(
-          this.lifecycle,
-          account,
-          hostFolder,
-          true,
-          () => {
+        // Without consent Claude would stop at its first-run question, so start nothing.
+        const rcConsent = await hasRemoteControlConsent(this.ctx, account);
+        const rcProjects = (
+          await reconcileClaudeWorkers(this.lifecycle, account, hostFolder, rcConsent, () => {
             this.ctx.signal.throwIfAborted();
             if (this.stopping) throw new Error('The Dojo daemon is stopping.');
-          },
+          })
+        ).map((p) =>
+          p.state === 'stopped'
+            ? { ...p, state: 'unavailable' as const, message: remoteControlApproval(account) }
+            : p,
         );
         this.ctx.signal.throwIfAborted();
         const primary = rcProjects[0];
@@ -585,6 +595,7 @@ export class Supervisor {
           ...verified,
           usage,
           rcProjects,
+          rcConsent,
           server: { state: primary.state, pid: primary.pid, message: primary.message },
         });
         this.next.set(

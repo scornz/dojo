@@ -46,3 +46,13 @@ export function sessionDiagnostic(account: AccountStatus): string | undefined {
   if (account.tool !== 'codex' || account.sessions) return;
   return diagnosticText(account.sessionIssue);
 }
+
+// A host's messages name commands to run on that host. Add --host so they also work from here.
+export function onHost(message: string, host?: string): string {
+  return host
+    ? message.replace(
+        /\bdojo rc enable(?: --account \S*[^\s.])?/g,
+        (cmd) => cmd + ' --host ' + host,
+      )
+    : message;
+}

@@ -4,9 +4,16 @@ import { realpath, stat } from 'node:fs/promises';
 import { join, parse, resolve } from 'node:path';
 import { accountNameSchema, editConfig, readConfig, type Account } from '../accounts/config.ts';
 import { readClaudeLogin } from '../accounts/identity.ts';
+import { accountArgument, accountLabel } from '../accounts/naming.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
-import { ensureClaudeTrust, isClaudeProjectTrusted } from './providers.ts';
+import { createInterface } from 'node:readline/promises';
+import {
+  ensureClaudeTrust,
+  hasRemoteControlConsent,
+  isClaudeProjectTrusted,
+  recordRemoteControlConsent,
+} from './providers.ts';
 
 export type ProjectAction = 'set-primary' | 'add' | 'remove';
 export type ProjectFolder = { folder: string; primary: boolean };
@@ -29,7 +36,27 @@ const projectMessages = {
   saved: 'The projects were saved. Check daemon status to confirm the new servers.',
   trustWrite: 'Claude could not save trust for this project in the selected account.',
   trustRead: 'Could not read Claude project trust for the selected account.',
+  consentWrite: 'Claude could not save Remote Control approval for the selected account.',
 };
+// A short form of the notice Claude shows before it first enables Remote Control.
+export const remoteControlNotice =
+  'Use this account’s sessions from the Claude app or claude.ai/code while they run on this machine.';
+// The default account needs no --account.
+const rcEnable = (account: Account) =>
+  'dojo rc enable' + (account.name === 'main' ? '' : ' --account ' + accountArgument(account));
+export const remoteControlApproval = (account: Account) =>
+  'Remote Control needs your approval. Run ' + rcEnable(account) + '.';
+export async function askYes(context: Context, question: string): Promise<boolean> {
+  const reader = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await reader.question(question + ' [y/N] ', {
+      signal: AbortSignal.any([context.signal, AbortSignal.timeout(60000)]),
+    });
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    reader.close();
+  }
+}
 export class ProjectError extends Error {
   static fromMessage(value: unknown): ProjectError | undefined {
     return typeof value === 'string' && Object.values(projectMessages).includes(value)
@@ -122,6 +149,11 @@ async function changePlan(context: Context, name: string, action: ProjectAction,
         !(await isClaudeProjectTrusted(context, stored, folder).catch(() => {
           throw new ProjectError(projectMessages.trustRead);
         }));
+  const remoteControl =
+    action === 'remove' ||
+    (await hasRemoteControlConsent(context, stored).catch(() => {
+      throw new ProjectError(projectMessages.trustRead);
+    }));
   const location =
     action === 'remove'
       ? undefined
@@ -143,6 +175,7 @@ async function changePlan(context: Context, name: string, action: ProjectAction,
     folder,
     primary: canonicalPrimary,
     change,
+    remoteControl,
     expectedProjects,
     account: stored,
     hostFolder: config.hostFolder,
@@ -156,13 +189,13 @@ export async function planClaudeProjectChange(
   input: string,
 ) {
   accountNameSchema.parse(name);
-  const { folder, primary, change, expectedProjects } = await changePlan(
+  const { folder, primary, change, remoteControl, expectedProjects } = await changePlan(
     context,
     name,
     action,
     input,
   );
-  return { folder, primary, change, expectedProjects };
+  return { folder, primary, change, remoteControl, expectedProjects };
 }
 
 export async function editClaudeProjects(
@@ -189,6 +222,9 @@ export async function editClaudeProjects(
         throw new ProjectError(projectMessages.trustWrite);
       });
       if (trusted !== canonicalFolder) throw new ProjectError(projectMessages.redirect);
+      await recordRemoteControlConsent(context, plan.account).catch(() => {
+        throw new ProjectError(projectMessages.consentWrite);
+      });
     }
     await editConfig(context, (c) => {
       const row = c.accounts.find((a) => a.name === name && a.tool === 'claude');
@@ -229,4 +265,44 @@ export async function editClaudeProjects(
       }
     }
   }
+}
+
+export async function enableRemoteControl(context: Context, name: string): Promise<void> {
+  accountNameSchema.parse(name);
+  const config = await readConfig(context);
+  const account = config.accounts.find((a) => a.name === name && a.tool === 'claude');
+  if (!account) throw new ProjectError(projectMessages.account);
+  await recordRemoteControlConsent(context, account).catch(() => {
+    throw new ProjectError(projectMessages.consentWrite);
+  });
+  // A running daemon also retries on its own within seconds.
+  const { daemonRequest } = await import('./control.ts');
+  await daemonRequest(context, 'reconcile', { tool: 'claude', name }).catch(() =>
+    context.signal.throwIfAborted(),
+  );
+}
+
+// Asks after sign-in in place of Claude's own first-run question, which a background server
+// cannot answer.
+export async function offerRemoteControl(context: Context, account: Account) {
+  if (await hasRemoteControlConsent(context, account)) return;
+  const question =
+    remoteControlNotice + ' Enable Remote Control for Claude ' + accountLabel(account) + '?';
+  if (
+    !context.json &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    (await askYes(context, question).catch(() => {
+      context.signal.throwIfAborted();
+      return false;
+    }))
+  )
+    return recordRemoteControlConsent(context, account);
+  context.stderr(
+    'Remote Control is off for Claude ' +
+      accountLabel(account) +
+      '. Run ' +
+      rcEnable(account) +
+      ' to turn it on.',
+  );
 }
