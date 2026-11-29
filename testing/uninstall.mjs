@@ -62,6 +62,8 @@ try {
     await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
     toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\n`;
   }
+  // The main Claude account already answered Claude's Remote Control question.
+  await writeFile(join(home, '.claude.json'), JSON.stringify({ remoteDialogSeen: true }));
   // A reinstall below starts a daemon without DOJO_NO_UPDATE, so turn off its update checks.
   await writeFile(join(config, 'config.toml'), toml + '\n[updates]\nautomatic = false\n');
   const fixture = resolve('testing/fixtures/remote-cli.mjs');
@@ -90,7 +92,7 @@ try {
     await pause(200);
   }
   const owned = [status.daemon.pid, ...status.accounts.map((a) => a.server.pid)];
-  for (const pid of owned) assert.ok(await live(pid));
+  for (const pid of owned) assert.ok(await live(pid), 'dojo or an account server did not start');
   const recovery = join(config, 'daemon', 'recovery.pid.json');
   if (existsSync(recovery)) owned.push(JSON.parse(await readFile(recovery, 'utf8')).pid);
   bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'claude'], {
