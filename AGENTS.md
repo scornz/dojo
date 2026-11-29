@@ -84,5 +84,7 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
   `git tag v0.2.0 && git push origin v0.2.0`. The tag must match the version.
 - The tag starts the Release workflow. It runs the CI checks, publishes the GitHub release, then
   publishes the npm packages.
+- npm trusts `release.yml` in `scornz/dojo` to publish the packages, so keep that file name and
+  never add an npm token.
 - To try a build before a release, run `node scripts/preview.mjs`. Unpack the bundle it makes on a
   test machine and run `sh ./install.sh --from-dir "$PWD"` inside it.
