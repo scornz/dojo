@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './context.ts';
@@ -102,4 +102,9 @@ export async function rememberBundle(context: Context, bundle: LocalBundle): Pro
       { directory: bundle.directory, manifestHash: manifestHash(bundle.manifest) },
       context.signal,
     );
+}
+
+// A dojo-next preview folder can never supply this product's binaries.
+export async function forgetBundle(context: Context): Promise<void> {
+  await rm(receiptFile(context), { force: true });
 }

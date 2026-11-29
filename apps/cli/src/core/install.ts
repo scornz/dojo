@@ -6,12 +6,18 @@ import { createContext, type Context } from './context.ts';
 import { readJson } from './files.ts';
 import {
   fileDigest,
+  forgetBundle,
   localBundle,
   readBundleManifest,
   rememberBundle,
   verifyBundleFile,
 } from './bundle.ts';
-import { existingServiceEvidence, installedEntry, probeExecutable } from './product.ts';
+import {
+  existingServiceEvidence,
+  installedEntry,
+  predecessorId,
+  probeExecutable,
+} from './product.ts';
 import { isPreviewBuild, platformTarget } from './env.ts';
 import { defaultPreviewUpdates } from './update-policy.ts';
 import { acquireLock } from './lock.ts';
@@ -63,7 +69,11 @@ export async function installBootstrap(
       ? await probeExecutable(context, context.paths.executable)
       : undefined;
     installed = previous?.version;
-    if (existing && !installed)
+    const predecessor =
+      existing &&
+      !installed &&
+      (await probeExecutable(context, context.paths.executable, predecessorId));
+    if (existing && !installed && !predecessor)
       throw new Error(
         'The existing executable could not be identified as Dojo. Its files were preserved.',
       );
@@ -100,7 +110,7 @@ export async function installBootstrap(
           'The installed executable changed during verification. Retry before replacing it.',
         );
       let stopped = false;
-      if (installed) {
+      if (existing) {
         const { daemonStatus } = await import('../daemon/control.ts');
         if ((await daemonStatus(context)).daemon) {
           const { stopInstalledDaemon } = await import('../daemon/install.ts');
@@ -122,6 +132,7 @@ export async function installBootstrap(
       }
       temporary = undefined;
       installed = context.version;
+      if (predecessor) await forgetBundle(context);
     }
     const { prepareInstalledAccounts } = await import('../daemon/install.ts');
     await prepareInstalledAccounts(context, !existing);
