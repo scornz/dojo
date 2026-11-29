@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +29,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v4
         with:
           pattern: dojo-*
@@ -45,12 +44,9 @@ jobs:
           mkdir -p "$HOME"
           chmod +x dist/dojo-*
           node scripts/release.mjs
+      # npm trusted publishing signs in with GitHub's OIDC token, so there is no npm token. It needs
+      # npm 11.5.1 or later, and Node 22 ships npm 10.
       - name: Publish npm packages
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo '::warning::NPM_TOKEN is not set, so the npm packages were not published.'
-            exit 0
-          fi
+          npm install -g npm@11
           node npm/publish.mjs
