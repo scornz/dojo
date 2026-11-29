@@ -258,6 +258,11 @@ esac
   assert.equal(launch(['--version']).stdout.trim(), 'managed version');
   assert.equal(launch(['version'], { DOJO_NO_UPDATE: '1' }).stdout.trim(), version);
   console.log('PASS a package-manager copy installs the managed copy once, then hands off to it');
+  const freshHome = join(root, 'fresh-home');
+  await mkdir(freshHome);
+  launch(['uninstall', '--yes'], { HOME: freshHome });
+  await assert.rejects(readFile(join(freshHome, '.local/bin/dojo')), { code: 'ENOENT' });
+  console.log('PASS a package-manager copy uninstalls without installing the managed copy first');
   // dojo-next, the internal build before the public release, is replaced like an older version.
   const nextHome = join(root, 'next-home');
   const nextManaged = join(nextHome, '.local/bin/dojo');

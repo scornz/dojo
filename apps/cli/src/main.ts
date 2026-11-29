@@ -26,7 +26,9 @@ const argv = process.argv.slice(2);
 // `dojo update --version <version>` rules out a top-level --version option, so map it here.
 if (argv[0] === '--version' || argv[0] === '-v') argv[0] = 'version';
 try {
-  if (packaged) await (await import('./core/install.ts')).handOff(context, argv);
+  // Uninstalling from a package-manager copy must not install the managed copy first.
+  if (packaged && argv.find((arg) => !arg.startsWith('-')) !== 'uninstall')
+    await (await import('./core/install.ts')).handOff(context, argv);
   await buildProgram(context).parseAsync(argv, { from: 'user' });
 } catch (error) {
   context.stderr(`dojo: ${error instanceof Error ? error.message : String(error)}`);
