@@ -255,6 +255,7 @@ esac
     `#!/bin/sh\nif [ "$*" = "--json version" ]; then echo '${identity}'; else echo "managed $*"; fi\n`,
   );
   assert.equal(launch(['status']).stdout.trim(), 'managed status');
+  assert.equal(launch(['--version']).stdout.trim(), 'managed version');
   assert.equal(launch(['version'], { DOJO_NO_UPDATE: '1' }).stdout.trim(), version);
   console.log('PASS a package-manager copy installs the managed copy once, then hands off to it');
   // dojo-next, the internal build before the public release, is replaced like an older version.
