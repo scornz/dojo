@@ -113,7 +113,10 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
     if (tool === 'claude')
       await writeFile(
         join(name === 'work' ? dir : home, '.claude.json'),
-        JSON.stringify({ remoteDialogSeen: true }),
+        JSON.stringify({
+          remoteDialogSeen: true,
+          projects: { [home]: { hasTrustDialogAccepted: true } },
+        }),
       );
   }
 
