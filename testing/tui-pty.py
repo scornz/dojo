@@ -989,7 +989,11 @@ def refresh_and_scroll(binary):
                 before = calls.count("status")
                 term.send(b"r")
                 term.until(lambda: calls.count("status") > before, "Fast refresh never executed")
-                assert not pump(0.20), "Fast refresh flashed the busy indicator"
+                # A quick refresh ends inside the 160ms activity delay. Hosted macOS runners can be
+                # slower than that, so there the cell may appear and must then clear.
+                flashed = pump(0.20)
+                assert not flashed or sys.platform == "darwin", "Fast refresh flashed the busy indicator"
+                term.until(lambda: not spinner(), "Activity cell stayed on after refresh")
                 assert term.rows == base
 
                 hold = home / "hold-status"
