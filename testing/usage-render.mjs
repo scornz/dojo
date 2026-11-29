@@ -448,7 +448,11 @@ assert.ok(!remoteProfile.detail.fields.some(({ label }) => label === 'Desktop si
 const mixedDefault = accountItems(profileData, null, 'overview', new Map()).find(
   ({ row }) => row.tool === 'claude' && row.title === 'same@example.invalid',
 );
-assert.equal(mixedDefault.row.defaultProfile, undefined);
+assert.equal(mixedDefault.row.defaultProfile, true);
+assert.equal(
+  accountItems(profileData, 'cloud.main', 'overview', new Map())[0].row.defaultProfile,
+  false,
+);
 assert.deepEqual(
   mixedDefault.entity.entries.map((p) => p.account.name),
   ['main', 'work'],
