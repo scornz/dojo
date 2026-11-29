@@ -6,7 +6,7 @@
 <p align="center">A terminal dashboard for Claude Code and Codex accounts across your machines.</p>
 
 <p align="center">
-  <a href="https://github.com/scornz/dojo/actions/workflows/validate.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/validate.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/scornz/dojo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="#install"><img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux-lightgrey"></a>
 </p>
@@ -30,6 +30,7 @@ works on your own computer and on machines you reach over SSH.
 
 - **Accounts.** Add more Claude or Codex logins to a machine. Your existing login is `main`.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
+  Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
 - **Hosts.** Add machines over SSH. dojo installs itself there if needed.
 - **Remote Control.** Choose which project folders each Claude account serves.
@@ -68,6 +69,13 @@ dojo rc add ~/code/web --account work       # serve a folder through Remote Cont
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.
+
+dojo keeps one SSH connection open to each host and reuses it, so only the first command waits for
+SSH to connect. The connection closes 10 minutes after its last use.
+
+If a host asks for a password, a one-time code or a key passphrase that isn't in ssh-agent, dojo
+asks for it once in your terminal when you add the host. After the connection closes, the host shows
+as needing sign-in. Choose **Reconnect** on it in the dashboard, or run `dojo host connect <alias>`.
 
 ## Themes
 

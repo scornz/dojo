@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { checkProfileRoot, ensureLaunchDirectory } from '../accounts/layout.ts';
 import { join } from 'node:path';
-import { accountEnv, type Account } from '../accounts/config.ts';
+import { z } from 'zod';
+import { accountEnv, accountPaths, type Account } from '../accounts/config.ts';
 import { readClaudeLogin } from '../accounts/identity.ts';
 import type { Context } from '../core/context.ts';
+import { readJson } from '../core/files.ts';
 import type { RunningProcess } from '../core/runner.ts';
+import { formatUsageTime } from './display.ts';
 import { claudeNativeReading, type UsageReading } from './reading.ts';
 
 export type NativeUsageState =
@@ -21,16 +24,24 @@ const unavailable: NativeUsageResult = {
   state: 'unavailable',
   message: 'Claude’s native usage report is unavailable. Check Settings → Usage.',
 };
-const unsupported: NativeUsageResult = {
+const minimum = [2, 1, 330];
+const unsupported = (found?: string): NativeUsageResult => ({
   state: 'unsupported',
-  message: 'This Claude CLI cannot return a native usage report. Update Claude Code.',
-};
+  message:
+    'Dojo needs Claude Code ' +
+    minimum.join('.') +
+    ' or later to read usage. Found ' +
+    (found ?? 'no version') +
+    '.',
+});
 const noReport: NativeUsageResult = {
   state: 'unreported',
-  message: 'Waiting for Claude to report account usage. Dojo retries automatically.',
+  message: 'Claude returned no usage numbers.',
 };
+// Retry minutes after each reply without numbers in a row.
+const retryMinutes = [5, 10, 20, 30];
 
-function reportedUsage(raw: unknown): UsageReading | NativeOutcome {
+function reportedUsage(raw: unknown, now?: Date): UsageReading | NativeOutcome {
   if (!raw || typeof raw !== 'object') return unavailable;
   if ('rate_limits_available' in raw && raw.rate_limits_available === false)
     return {
@@ -39,7 +50,35 @@ function reportedUsage(raw: unknown): UsageReading | NativeOutcome {
     };
   if (!('rate_limits' in raw || 'rate_limits_available' in raw || 'session' in raw))
     return unavailable;
-  return claudeNativeReading(raw) ?? noReport;
+  return claudeNativeReading(raw, now) ?? noReport;
+}
+
+const savedCopy = z.object({
+  oauthAccount: z.object({ accountUuid: z.string() }),
+  cachedUsageUtilization: z.object({
+    accountUuid: z.string(),
+    fetchedAtMs: z.number(),
+    utilization: z.record(z.string(), z.unknown()),
+  }),
+});
+
+// When Claude cannot reach its usage service, it answers with its saved copy of the numbers, up to
+// an hour old, and the reply does not say so. The copy in .claude.json records when it was fetched.
+async function savedCopyTime(context: Context, account: Account, reply: unknown) {
+  const home = account.name === 'main' ? context.paths.home : accountPaths(context, account).config;
+  const saved = savedCopy.safeParse(await readJson(join(home, '.claude.json')).catch(() => null));
+  const rates = (reply as { rate_limits?: Record<string, unknown> } | null)?.rate_limits;
+  if (!saved.success || !rates || !(rates.five_hour ?? rates.seven_day)) return;
+  const { oauthAccount, cachedUsageUtilization: copy } = saved.data;
+  const same = (key: string) =>
+    JSON.stringify(rates[key]) === JSON.stringify(copy.utilization[key]);
+  if (
+    copy.accountUuid === oauthAccount.accountUuid &&
+    copy.fetchedAtMs <= Date.now() &&
+    same('five_hour') &&
+    same('seven_day')
+  )
+    return new Date(copy.fetchedAtMs);
 }
 
 async function nativeReport(
@@ -50,10 +89,12 @@ async function nativeReport(
   const dir = join(context.paths.config, 'daemon', 'usage-query');
   for (const path of [context.paths.config, join(context.paths.config, 'daemon'), dir])
     await ensureLaunchDirectory(path);
+  // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC would stop Claude from asking for usage at all.
   const env = {
     ...accountEnv(context, account),
     DISABLE_AUTOUPDATER: '1',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1',
   };
   const options = { cwd: dir, env, signal: context.signal };
   const version = await context.runner.spawn(['claude', '--version'], {
@@ -61,19 +102,15 @@ async function nativeReport(
     timeoutMs: 3000,
   });
   const match = /^(\d+)\.(\d+)\.(\d+) \(Claude Code\)$/.exec(version.stdout.trim());
-  if (
-    version.code !== 0 ||
-    !match ||
-    Number(match[1]) !== 2 ||
-    Number(match[2]) < 1 ||
-    (Number(match[2]) === 1 && Number(match[3]) < 330)
-  )
-    return unsupported;
+  const found = version.code === 0 && match ? match.slice(1).map(Number) : undefined;
+  if (!found || (found[0] - minimum[0] || found[1] - minimum[1] || found[2] - minimum[2]) < 0)
+    return unsupported(found?.join('.'));
   const expected = account.email?.toLowerCase();
   if (!expected || (await readClaudeLogin(context, account, dir)).email !== expected)
     return unavailable;
   const id = randomUUID();
   let result: UsageReading | NativeUsageResult | undefined,
+    reply: unknown,
     size = 0,
     child: RunningProcess,
     grace: ReturnType<typeof setTimeout> | undefined;
@@ -112,12 +149,12 @@ async function nativeReport(
         }
         if (event?.type !== 'control_response' || event.response?.request_id !== id) return;
         const raw = event.response.response;
-        if (event.response.subtype === 'success') result = reportedUsage(raw);
+        if (event.response.subtype === 'success') result = reportedUsage((reply = raw));
         else
           result =
             typeof event.response.error === 'string' &&
             /not supported|unknown control/i.test(event.response.error)
-              ? unsupported
+              ? unsupported(found.join('.'))
               : unavailable;
         child.stdin?.end();
         grace = setTimeout(() => child.kill('SIGTERM'), 500);
@@ -141,7 +178,8 @@ async function nativeReport(
   if ('state' in result && result.state !== 'unreported') return result;
   await checkProfileRoot(context, account, { owned: true });
   if ((await readClaudeLogin(context, account, dir)).email !== expected) return unavailable;
-  return result;
+  const savedAt = 'state' in result ? undefined : await savedCopyTime(context, account, reply);
+  return savedAt ? reportedUsage(reply, savedAt) : result;
 }
 
 export class ClaudeUsageMonitor {
@@ -181,13 +219,12 @@ export class ClaudeUsageMonitor {
             message: 'Another Claude account is refreshing. Try again shortly.',
           });
     const last = this.last.get(key);
+    // An old Claude Code fails at the local version check, so check again each minute.
     const interval = manual
       ? 30_000
       : last?.result.state === 'unsupported'
-        ? 60 * 60_000
-        : last?.pendingCount
-          ? [30_000, 60_000, 120_000, 300_000][Math.min(last.pendingCount - 1, 3)]!
-          : 5 * 60_000;
+        ? 60_000
+        : (last?.pendingCount ? retryMinutes[last.pendingCount - 1]! : 5) * 60_000;
     if (last && Date.now() - last.at < interval) return Promise.resolve(last.result);
     const cancel = new AbortController();
     const signal = AbortSignal.any([context.signal, cancel.signal, AbortSignal.timeout(40_000)]);
@@ -211,7 +248,15 @@ export class ClaudeUsageMonitor {
                   report.reportedMeterCount === 0 &&
                   !report.personalUsageCredits
                 ? { state: 'empty', message: 'Claude reported no quota windows.' }
-                : { state: 'updated', message: 'Claude usage refreshed.' };
+                : {
+                    state: 'updated',
+                    message:
+                      Date.now() - Date.parse(report.observedAt) > 60_000
+                        ? 'Claude returned its saved usage from ' +
+                          formatUsageTime(report.observedAt) +
+                          '.'
+                        : 'Claude usage refreshed.',
+                  };
           } finally {
             signal.removeEventListener('abort', abort);
           }
@@ -219,15 +264,17 @@ export class ClaudeUsageMonitor {
       } catch {
         status = unavailable;
       }
+      const pendingCount =
+        status.state === 'unreported' || status.state === 'empty'
+          ? Math.min(retryMinutes.length, (last?.pendingCount ?? 0) + 1)
+          : 0;
+      if (status.state === 'unreported')
+        status = {
+          ...status,
+          message: status.message + ' Retrying in ' + retryMinutes[pendingCount - 1] + ' min.',
+        };
       if (!cancel.signal.aborted && !context.signal.aborted)
-        this.last.set(key, {
-          at: Date.now(),
-          result: status,
-          pendingCount:
-            status.state === 'unreported' || status.state === 'empty'
-              ? Math.min(4, (last?.pendingCount ?? 0) + 1)
-              : 0,
-        });
+        this.last.set(key, { at: Date.now(), result: status, pendingCount });
       return status;
     })().finally(() => {
       if (this.active?.key === key) this.active = undefined;

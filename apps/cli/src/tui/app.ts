@@ -6,7 +6,7 @@ import { listSshAliases } from '../hosts/aliases.ts';
 import { inspectHost } from '../hosts/remote.ts';
 import type { Context } from '../core/context.ts';
 import { buildRevision, isPreviewBuild } from '../core/env.ts';
-import { combineAccounts, type CombinedStatus } from '../hosts/status.ts';
+import type { CombinedStatus } from '../hosts/status.ts';
 import {
   checkDashboardRcFolder,
   interactiveAction,
@@ -30,6 +30,7 @@ const success: Record<DashboardAction['kind'], string> = {
   terminal: 'Terminal returned.',
   'add-host': 'Host added.',
   'remove-host': 'Host forgotten.',
+  'connect-host': 'Host connected.',
   'start-daemon': 'Daemon started.',
   'restart-codex': 'Codex app-server restarted.',
   'set-rc-primary': 'Primary Remote Control project updated.',
@@ -400,13 +401,7 @@ export async function runTui(context: Context): Promise<void> {
     track(
       (async () => {
         try {
-          const partial = (snapshot: CombinedStatus) => {
-            const peers = new Map((ui.data?.hosts.slice(1) ?? []).map((node) => [node.host, node]));
-            for (const node of snapshot.hosts.slice(1)) peers.set(node.host, node);
-            const hosts = [snapshot.hosts[0], ...peers.values()];
-            update({ ...snapshot, hosts, accounts: combineAccounts(hosts) });
-          };
-          const all = await readDashboard(scoped(request.signal), partial, partial, {
+          const all = await readDashboard(scoped(request.signal), update, update, {
             previous: ui.data,
           });
           update(all);

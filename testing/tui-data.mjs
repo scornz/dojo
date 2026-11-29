@@ -326,7 +326,7 @@ try {
   const data = await readDashboard(context, (partial) => {
     local = partial;
   });
-  assert.equal(local.hosts.length, 1);
+  assert.deepEqual(local.hosts[1], { host: 'test-host', state: 'connecting' });
   assert.equal(local.hosts[0].status.daemon, null);
   assert.equal(local.hosts[0].status.accounts[0].sessions, undefined);
   assert.equal(data.hosts[1].host, 'test-host');
@@ -334,6 +334,11 @@ try {
   assert.equal(observed.usage.fiveHour, null);
   assert.equal(observed.usage.sevenDay.percent, 12);
   assert.deepEqual(observed.sessions, { live: 0, waiting: 0 });
+  let refreshing;
+  await readDashboard(context, (partial) => (refreshing ??= partial), undefined, {
+    previous: data,
+  });
+  assert.equal(refreshing.hosts[1].status, data.hosts[1].status);
   assert.deepEqual(await readDashboardSessions(context, 'test-host'), report);
 
   const cachedDesktop = structuredClone(data);
@@ -468,8 +473,8 @@ try {
     await readDashboard(network, undefined, (partial) => {
       if (
         !early &&
-        partial.hosts.some((h) => h.host === 'off' && h.error) &&
-        !partial.hosts.some((h) => h.host === 'slow')
+        partial.hosts.some((h) => h.host === 'off' && h.state === 'unavailable' && h.error) &&
+        partial.hosts.some((h) => h.host === 'slow' && h.state === 'connecting')
       ) {
         early = partial.hosts.some((h) => h.host === 'test-host' && h.status);
         releaseSlow();

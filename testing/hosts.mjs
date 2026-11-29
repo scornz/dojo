@@ -200,7 +200,8 @@ try {
   assert.match(weeklyText, /7d used/);
   assert.match(weeklyText, /reader +100%/);
   assert.doesNotMatch(weeklyText, /5h used|balance unreported|weekly reported/);
-  assert.match(weeklyText, /Workspace credits · Available/);
+  assert.match(weeklyText, /^  reader · Workspace credits · Available$/m);
+  assert.doesNotMatch(weeklyText, / on peer/);
   assert.match(weeklyText, /7,237\.75 used \/ 20,000 limit · 64% remaining/);
   assert.match(weeklyText, /Monthly credit reset/);
   const weeklyJson = (await json('status', '--all')).accounts.find(

@@ -3,10 +3,14 @@ import type { Context } from '../core/context.ts';
 import { daemonStatus } from '../daemon/control.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
 import { currentReading, readingSchema } from '../usage/reading.ts';
-import { remoteStatus } from './remote.ts';
+import { HostError, remoteStatus } from './remote.ts';
 import { parsePeerStatus } from './peer-status.ts';
 
-type HostStatus = { host: string; status: DaemonStatus } | { host: string; error: string };
+// A host without a status is connecting until its first read returns, or could not be read.
+export type HostState = 'connecting' | HostError['state'] | 'unavailable';
+type HostStatus =
+  | { host: string; status: DaemonStatus }
+  | { host: string; state: HostState; error?: string };
 type AccountPlacement = Pick<AccountStatus, 'name' | 'server' | 'warning' | 'sessions'> & {
   host: string;
 };
@@ -23,9 +27,11 @@ function date(value: unknown): number {
 async function readPeer(context: Context, host: string): Promise<HostStatus> {
   try {
     return { host, status: parsePeerStatus(await remoteStatus(context, host)) };
-  } catch {
+  } catch (error) {
     context.signal.throwIfAborted();
-    return { host, error: 'Daemon status unavailable' };
+    return error instanceof HostError
+      ? { host, state: error.state, error: error.message }
+      : { host, state: 'unavailable', error: 'Dojo did not answer.' };
   }
 }
 
@@ -96,7 +102,10 @@ export async function statusAll(
   const [local, config] = await Promise.all([daemonStatus(context), readConfig(context)]);
   const peers: HostStatus[] = [];
   const snapshot = (): CombinedStatus => {
-    const hosts = [{ host: local.host, status: local }, ...peers.filter(Boolean)];
+    const hosts = [
+      { host: local.host, status: local },
+      ...config.hosts.map((host, index) => peers[index] ?? { host, state: 'connecting' as const }),
+    ];
     return { schema: 1, hosts, accounts: combineAccounts(hosts) };
   };
   if (config.hosts.length) onLocal?.(snapshot());

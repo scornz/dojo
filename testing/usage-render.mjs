@@ -305,7 +305,13 @@ assert.match(
   /0% +100%/,
 );
 
+const old = { ...codex, observedAt: new Date(Date.now() - 20 * 60_000).toISOString() };
+const oldText = formatStatus({ ...status, accounts: [account('weekly', 'codex', old)] }).join('\n');
+assert.match(oldText, /weekly +100% \(old\)/);
+console.log('PASS status marks readings older than 15 minutes as old');
+
 const text = formatStatus(status).join('\n');
+assert.doesNotMatch(text, /\(old\)/);
 assert.match(text, /7d used/);
 assert.match(text, /weekly +100%/);
 assert.doesNotMatch(text, /5h used|Unreported|weekly reported|7237\.752/);

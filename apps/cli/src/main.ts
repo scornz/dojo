@@ -5,6 +5,11 @@ import { createContext } from './core/context.ts';
 // Set by the Homebrew and npm launchers. Commands started from here never inherit it.
 const packaged = process.env.DOJO_BOOTSTRAP === '1';
 delete process.env.DOJO_BOOTSTRAP;
+// Claude Code and Codex mark the shells they run with these. Dropping them keeps dojo, its daemon
+// and the claude and codex processes it starts from acting as if nested inside that session.
+const session =
+  /^(CLAUDECODE|CLAUDE_CODE_\w+|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|CODEX_SANDBOX\w*|CODEX_THREAD_ID|CODEX_SESSION_ID|CODEX_TOOL_CALL_ID|CODEX_CI)$/;
+for (const key of Object.keys(process.env)) if (session.test(key)) delete process.env[key];
 const context = createContext();
 const cancel = () => context.cancel();
 const interrupt = () => {

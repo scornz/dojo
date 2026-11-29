@@ -1,4 +1,4 @@
-name: Validate
+name: ci
 on:
   pull_request:
   merge_group:
@@ -33,7 +33,7 @@ jobs:
         run: sh scripts/check-commits.sh "$BASE_SHA" "$HEAD_SHA"
 
   build:
-    name: Build ${{ matrix.target }}
+    name: build (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -70,7 +70,7 @@ jobs:
           retention-days: 7
 
   verify:
-    name: Verify on ${{ matrix.os }}
+    name: verify (${{ matrix.os }})
     needs: build
     strategy:
       matrix:
