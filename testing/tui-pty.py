@@ -986,6 +986,25 @@ def refresh_and_scroll(binary):
                 selected(14)
                 pump(0.22)
                 base = dict(term.rows)
+                for _ in range(5):  # DIAG: temporary timing probe
+                    sb, ss = calls.count("status"), calls.count("sessions/list")
+                    t0 = time.monotonic()
+                    term.send(b"r")
+                    marks = {}
+                    while time.monotonic() < t0 + 0.8:
+                        term.pump(0.005)
+                        now = time.monotonic() - t0
+                        if calls.count("status") > sb: marks.setdefault("status", now)
+                        if calls.count("sessions/list") > ss: marks.setdefault("sessions", now)
+                        if spinner(): marks.setdefault("spin_on", now)
+                        elif "spin_on" in marks: marks.setdefault("spin_off", now)
+                    print("DIAG refresh", width, {k: round(v, 3) for k, v in marks.items()}, flush=True)
+                    term.until(lambda: not spinner(), "DIAG spinner stuck")
+                if sys.platform == "darwin":
+                    for bundle in ("com.anthropic.claudefordesktop", "com.openai.codex"):
+                        t0 = time.monotonic()
+                        out = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", "ObjC.import('AppKit');function run(a){const b=$.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier(a[0]);return b&&!b.isNil()?'found':'missing'}", bundle], capture_output=True, text=True)
+                        print("DIAG osascript", bundle, round(time.monotonic() - t0, 3), out.stdout.strip(), out.stderr.strip()[:80], flush=True)
                 before = calls.count("status")
                 term.send(b"r")
                 term.until(lambda: calls.count("status") > before, "Fast refresh never executed")
