@@ -144,11 +144,14 @@ async function activate(context: Context, account: Account): Promise<boolean> {
     }
     await offerRemoteControl(context, account);
   }
-  await startInstalledDaemon(context);
-  const status = (await daemonRequest(context, 'reconcile', {
-    tool: account.tool,
-    name: account.name,
-  })) as DaemonStatus;
+  // A daemon the user runs themselves may be stopped. Sign-in still finishes.
+  const started = await startInstalledDaemon(context, false);
+  const status = started.daemon
+    ? ((await daemonRequest(context, 'reconcile', {
+        tool: account.tool,
+        name: account.name,
+      })) as DaemonStatus)
+    : started;
   const row = status.accounts.find((a) => same(a, account));
   return (
     row?.server.relay === 'connected' ||

@@ -7,8 +7,9 @@ const packaged = process.env.DOJO_BOOTSTRAP === '1';
 delete process.env.DOJO_BOOTSTRAP;
 // Claude Code and Codex mark the shells they run with these. Dropping them keeps dojo, its daemon
 // and the claude and codex processes it starts from acting as if nested inside that session.
+// Settings a user chose, such as CLAUDE_CODE_USE_BEDROCK or CLAUDE_EFFORT, stay.
 const session =
-  /^(CLAUDECODE|CLAUDE_CODE_\w+|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|CODEX_SANDBOX\w*|CODEX_THREAD_ID|CODEX_SESSION_ID|CODEX_TOOL_CALL_ID|CODEX_CI)$/;
+  /^(CLAUDECODE|CLAUDE_PID|AI_AGENT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|LAUNCHED_BY_SESSION_IDS|BRIDGE_SESSION_ID|MESSAGING_SOCKET|MESSAGING_TOKEN|EXECPATH|CHILD_NOTES_DIR|SSE_PORT|STARTER_MAY_HOLD_CONNECTOR_FILE|INVOKED_SKILLS)|CODEX_SANDBOX\w*|CODEX_THREAD_ID|CODEX_SESSION_ID|CODEX_TOOL_CALL_ID|CODEX_CI)$/;
 for (const key of Object.keys(process.env)) if (session.test(key)) delete process.env[key];
 const context = createContext();
 const cancel = () => context.cancel();
