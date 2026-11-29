@@ -20,6 +20,12 @@ export function usageSourceLabel(source: UsageReading['source']): string {
   }[source];
 }
 
+// Usage can move quickly, so a reading older than this is shown as old.
+const currentForMs = 15 * 60_000;
+export function isOldReading(reading: UsageReading, now = Date.now()): boolean {
+  return now - Date.parse(reading.observedAt) > currentForMs;
+}
+
 export function formatUsageTime(value: string | number): string {
   const instant = new Date(value);
   return Number.isFinite(instant.getTime()) ? timeFormat.format(instant) : '—';

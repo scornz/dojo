@@ -12,16 +12,19 @@ import {
   billingDetails,
   formatPercent,
   formatUsageTime,
+  isOldReading,
   usageHint,
   usageSourceLabel,
 } from '../usage/display.ts';
 import type { UsageReading } from '../usage/reading.ts';
 import { statusAll, type CombinedStatus } from '../hosts/status.ts';
 
-export function formatUsageWindow(win: UsageReading['fiveHour'], showReset: boolean): string {
+type Quota = 'fiveHour' | 'sevenDay';
+function formatUsageWindow(usage: UsageReading | undefined, key: Quota, showReset: boolean) {
+  const win = usage?.[key];
   if (!win) return '';
   const reset = showReset && win.resetsAt ? ' · ' + formatUsageTime(win.resetsAt) : '';
-  return formatPercent(win.percent) + reset;
+  return formatPercent(win.percent) + (isOldReading(usage) ? ' (old)' : '') + reset;
 }
 
 export function formatUsageReading(usage: UsageReading | undefined): string {
@@ -74,7 +77,7 @@ export function formatStatus(status: DaemonStatus): string[] {
       ...accounts.map((a) => {
         return [
           profileLabel(a.name),
-          ...quotas.map(([, key, reset]) => formatUsageWindow(a.usage?.[key] ?? null, reset)),
+          ...quotas.map(([, key, reset]) => formatUsageWindow(a.usage, key, reset)),
           formatUsageReading(a.usage),
           a.server.state.replaceAll('_', ' '),
           formatSessions(a.sessions),
@@ -139,7 +142,7 @@ function formatAllStatus(status: CombinedStatus): string[] {
           account.servers.every((s) => s.name === account.name)
             ? profileLabel(account.name)
             : account.name,
-          ...quotas.map(([, key, reset]) => formatUsageWindow(account.usage?.[key] ?? null, reset)),
+          ...quotas.map(([, key, reset]) => formatUsageWindow(account.usage, key, reset)),
           formatUsageReading(account.usage),
           account.servers
             .map((entry) =>
@@ -156,11 +159,9 @@ function formatAllStatus(status: CombinedStatus): string[] {
         ]),
       ]),
     );
-    for (const a of accounts) {
-      const source = a.usageHost ? ' on ' + a.usageHost : '';
+    for (const a of accounts)
       for (const item of billingDetails(a.tool, a.usage))
-        lines.push('  ' + a.name + source + ' · ' + item.label + ' · ' + item.value);
-    }
+        lines.push('  ' + a.name + ' · ' + item.label + ' · ' + item.value);
   }
   for (const [index, host] of status.hosts.entries()) {
     if (!('status' in host)) continue;

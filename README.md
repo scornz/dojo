@@ -30,6 +30,7 @@ works on your own computer and on machines you reach over SSH.
 
 - **Accounts.** Add more Claude or Codex logins to a machine. Your existing login is `main`.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
+  Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
 - **Hosts.** Add machines over SSH. dojo installs itself there if needed.
 - **Remote Control.** Turn it on for each Claude account and choose which project folders it serves.
