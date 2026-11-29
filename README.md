@@ -29,7 +29,7 @@ works on your own computer and on machines you reach over SSH.
 ## Features
 
 - **Accounts.** Add more Claude or Codex logins to a machine, each shown by its email. Your existing
-  login is the default account.
+  login is the default account. Added Claude accounts share its settings, skills and plugins.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
   Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
