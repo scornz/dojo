@@ -6,7 +6,7 @@ import { listSshAliases } from '../hosts/aliases.ts';
 import { inspectHost } from '../hosts/remote.ts';
 import type { Context } from '../core/context.ts';
 import { buildRevision, isPreviewBuild } from '../core/env.ts';
-import type { CombinedStatus } from '../hosts/status.ts';
+import { parallelHosts, type CombinedStatus } from '../hosts/status.ts';
 import {
   checkDashboardRcFolder,
   interactiveAction,
@@ -442,7 +442,7 @@ export async function runTui(context: Context): Promise<void> {
     drainSessions();
   }
   function drainSessions() {
-    while (!stopped && !ui.busy && pending.size < 2 && queue.length) {
+    while (!stopped && !ui.busy && pending.size < parallelHosts && queue.length) {
       const i = queue.findIndex((h) => !pending.has(h));
       if (i < 0) return;
       const [host] = queue.splice(i, 1),

@@ -6,6 +6,8 @@ import { currentReading, readingSchema } from '../usage/reading.ts';
 import { HostError, remoteStatus } from './remote.ts';
 import { parsePeerStatus } from './peer-status.ts';
 
+// At most this many hosts are read at once, since a host's first read opens an SSH connection.
+export const parallelHosts = 8;
 // A host without a status is connecting until its first read returns, or could not be read.
 export type HostState = 'connecting' | HostError['state'] | 'unavailable';
 type HostStatus =
@@ -117,6 +119,6 @@ export async function statusAll(
       onPeer?.(snapshot());
     }
   };
-  await Promise.all(Array.from({ length: Math.min(2, config.hosts.length) }, poll));
+  await Promise.all(Array.from({ length: Math.min(parallelHosts, config.hosts.length) }, poll));
   return snapshot();
 }
