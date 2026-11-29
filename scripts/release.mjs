@@ -170,7 +170,7 @@ try {
   } else {
     writeFileSync(
       'dist/release-notes.md',
-      `Dojo CLI ${version}.\n\nInstall with the attached install.sh.\n`,
+      `Dojo CLI ${version}.\n\nInstall with \`curl -fsSL https://github.com/${repository}/releases/latest/download/install.sh | sh\`, \`brew install scornz/tap/dojo\` or \`npm install -g @scornz/dojo\`.\n`,
     );
     checked([
       'release',

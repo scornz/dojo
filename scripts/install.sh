@@ -67,3 +67,4 @@ if [ -n "$from_dir" ]; then
 else
   bounded 180 "$tmp" bootstrap-install
 fi
+case ":$PATH:" in *":$bin:"*) ;; *) echo "Add $bin to your PATH to run dojo." >&2 ;; esac
