@@ -440,10 +440,15 @@ export function accountItems(
         const provider = tool === 'claude' ? 'Claude' : 'Codex';
         const { meters, fields } = identityUsage(entries);
         const warning = entries.some((p) => p.account.warning);
+        // Mark the default account of this machine, or of the host in scope.
+        const primary = entries.some(
+          (p) => p.host.alias === (scope ?? undefined) && p.account.name === 'main',
+        );
         return {
           row: {
             id: key,
             title: email,
+            defaultProfile: primary,
             tool,
             subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts') + pending,
             compactSubtitle: count + (count === 1 ? ' host' : ' hosts') + pending,
@@ -452,7 +457,7 @@ export function accountItems(
           },
           entity: { kind: 'group', entries },
           detail: {
-            title: email,
+            title: primary ? accountLabel({ name: 'main', email }) : email,
             subtitle: provider + ' account',
             fields: [...fields, ...entries.flatMap(unavailableDesktop)],
           },
