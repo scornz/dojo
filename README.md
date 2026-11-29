@@ -94,6 +94,7 @@ dojo status --all                           # usage on every machine
 dojo session list                           # list conversations
 dojo session continue <id> --account work   # continue a Claude conversation on you@work.example
 dojo open work terminal                     # open a shell signed in as you@work.example
+dojo exec work -- claude mcp list           # run one command as you@work.example
 dojo host add devbox                        # add a machine by its SSH alias
 dojo rc enable --account work               # turn on Remote Control for you@work.example
 dojo rc add ~/code/web --account work       # serve a folder through Remote Control
@@ -103,6 +104,9 @@ dojo rc set ~/code/web --account work --spawn worktree  # start each new session
 Wherever a command takes an account, give its email, any part of the email that matches only one
 account, such as `work`, or `main` for the default account. If you sign in with a different email,
 `dojo login` keeps the account's own sign-in. For the default account, it asks first.
+
+Each Claude account keeps its own user-level MCP servers. To add one to another account, run
+`claude mcp add` through `dojo exec`, such as `dojo exec work -- claude mcp add --scope user …`.
 
 `dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
 `session`), `--name` for the server's sessions and `--capacity` for the most sessions at once. A

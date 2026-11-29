@@ -73,3 +73,25 @@ export async function openTerminal(
     throw error;
   }
 }
+
+// Runs one command with the account's environment, as if typed in its terminal.
+export async function runAs(context: Context, account: Account, argv: string[]): Promise<number> {
+  await checkProfileRoot(context, account, { owned: true });
+  // Ctrl-C reaches the command from the terminal, and the command decides when to stop.
+  const interrupt = context.interrupt;
+  context.interrupt = () => {};
+  try {
+    const result = await context.runner.spawn(argv, {
+      env: accountEnv(context, account),
+      signal: context.signal,
+      stdio: 'inherit',
+    });
+    return result.code;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      throw new Error(argv[0] + ' was not found.');
+    throw error;
+  } finally {
+    context.interrupt = interrupt;
+  }
+}
