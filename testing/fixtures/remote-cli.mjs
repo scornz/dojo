@@ -309,10 +309,17 @@ if (
     const prior = readPointer();
     if (prior && prior.pid !== process.pid && running(prior.pid))
       return event('deferred to ' + prior.pid);
-    if (prior?.dir === cwd && prior.machineId === 'machine-' + email) {
+    const reused = prior?.dir === cwd && prior.machineId === 'machine-' + email;
+    if (reused) {
       state.environmentId = prior.environmentId;
       state.sessions = prior.activeSessionIds ?? [];
       event('reused ' + state.environmentId + ' ' + state.sessions.join(','));
+      // Claude writes a reused environment's record once more after taking its sessions back.
+      setTimeout(() => {
+        if (!state.owns) return;
+        writePointer();
+        event('wrote again ' + state.environmentId);
+      }, 900);
     } else event('fresh ' + state.environmentId);
     setTimeout(() => {
       writePointer();

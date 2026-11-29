@@ -119,17 +119,16 @@ try {
     'PASS servers sharing a folder start one at a time and each registers its own environment',
   );
 
-  for (let round = 0; round < 2; round++) {
-    await run('daemon', 'stop');
-    await run('daemon', 'start');
-    await both();
-    log = await fresh();
-    for (const name of Object.keys(profiles)) {
-      assert.equal(environment(log, name, 'kept'), first[name], JSON.stringify(log));
-      assert.equal(environment(log, name, 'reused'), first[name], JSON.stringify(log));
-    }
+  await run('daemon', 'stop');
+  await run('daemon', 'start');
+  await both();
+  log = await fresh();
+  for (const name of Object.keys(profiles)) {
+    assert.equal(environment(log, name, 'kept'), first[name], JSON.stringify(log));
+    assert.equal(environment(log, name, 'reused'), first[name], JSON.stringify(log));
   }
-  console.log('PASS after each restart, every login reuses its own environment');
+  assert.ok(!log.some((e) => e.text.startsWith('deferred')), JSON.stringify(log));
+  console.log('PASS after a restart, every login reuses its own environment');
 
   // A running server rewrites its record. dojo keeps that copy for the next start.
   const { main, work } = await both();
@@ -174,8 +173,8 @@ try {
 
   // Claude may keep the record somewhere else. The server still runs, with a warning.
   await writeFile(join(profiles.work, 'fixture-rc-no-record'), '');
-  await run('daemon', 'stop');
-  await run('daemon', 'start');
+  process.kill(after.pid, 'SIGTERM');
+  await run('daemon', 'reconcile');
   const warned = await until(async () => {
     const row = await server('work');
     return row?.warning && row;

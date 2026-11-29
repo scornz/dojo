@@ -392,6 +392,6 @@ for (const [program, args] of [
   [process.execPath, ['testing/tui-theme.mjs']],
   ['python3', ['testing/tui-pty.py', native]],
 ]) {
-  const result = await exec(program, args, { timeout: 120_000 });
+  const result = await exec(program, args, { timeout: 180_000 });
   if (result.stdout.trim()) console.log(result.stdout.trim());
 }

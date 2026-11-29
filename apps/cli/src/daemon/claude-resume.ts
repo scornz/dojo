@@ -118,19 +118,29 @@ export async function keepRecord(
   check: () => void,
 ): Promise<boolean> {
   const path = recordPath(c, a, folder);
-  const deadline = Date.now() + 20_000;
-  let record;
-  do {
+  const deadline = Date.now() + 15_000;
+  let record: Record | undefined,
+    last: Record | undefined,
+    since = 0,
+    running = true;
+  while (Date.now() < deadline) {
     check();
     record = await read(path);
-    if (record?.pid === server.pid) {
-      await write(copyPath(c, a, folder), record);
-      forgetResume(a, folder);
-      return true;
+    if (record?.pid === server.pid && record.mtime !== last?.mtime)
+      [last, since] = [record, Date.now()];
+    // Claude writes its record once or twice as it starts. Keep the last write.
+    else if (last && Date.now() - since >= 3_000) break;
+    if (!(running = await sameProcess(c, server))) {
+      record = await read(path);
+      break;
     }
-    if (!(await sameProcess(c, server))) break;
     await pause(250);
-  } while (Date.now() < deadline);
+  }
+  if (last && running) {
+    await write(copyPath(c, a, folder), last);
+    forgetResume(a, folder);
+    return true;
+  }
   unsaved.add(unsavedKey(a, folder));
   return !(record && servers.some((s) => s.pid === record.pid && s.account.name !== a.name));
 }
