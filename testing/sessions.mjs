@@ -321,8 +321,10 @@ try {
   assert.ok((await run('session', 'list')).recent.some((row) => row.id === live.id));
   assert.equal((await run('status')).daemon, null);
   console.log('PASS session listing preserves an intentionally stopped backend');
-  const empty = await run('session', 'list', '--account', 'work', '--host', 'preview-host');
-  assert.deepEqual([empty.live, empty.recent, empty.unavailable], [[], [], []]);
+  await assert.rejects(
+    run('session', 'list', '--account', 'work', '--host', 'preview-host'),
+    /No account matches work\./,
+  );
   const peerFolder = "relative peer's folder";
   await assert.rejects(
     run(
@@ -336,7 +338,7 @@ try {
       '--host',
       'preview-host',
     ),
-    /Unknown Claude account work/,
+    /No Claude account matches work\./,
   );
   assert.deepEqual((await readFile(join(peerHome, 'session-argv'), 'utf8')).split('\0'), [
     '--json',

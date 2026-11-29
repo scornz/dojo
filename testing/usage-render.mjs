@@ -79,7 +79,7 @@ function testProfiles(data, scope = null, desktop = false) {
   );
 }
 const items = testProfiles(hostStatus);
-const selected = items.find(({ row }) => row.title === 'weekly');
+const selected = items.find(({ row }) => row.title === 'weekly@example.invalid');
 assert.deepEqual(
   selected.row.metrics.map(({ label }) => label),
   ['7d used'],
@@ -262,10 +262,13 @@ for (const size of [
   assert.doesNotMatch(terminal, /Sessions unreported/);
 }
 const relayTable = formatStatus(localSnapshot).join('\n');
-assert.match(relayTable, /main · Default profile +100%.*running/);
-assert.match(relayTable, /main · Relay · Unavailable · Enable \(-32600\).*state database/);
-assert.match(relayTable, /main · Sessions · Codex 0\.144\.3.*0\.168\.0/);
-assert.doesNotMatch(relayTable, /same@example\.invalid/);
+assert.match(relayTable, /same@example\.invalid · default +100%.*running/);
+assert.match(
+  relayTable,
+  /same@example\.invalid · default · Relay · Unavailable · Enable \(-32600\).*state database/,
+);
+assert.match(relayTable, /same@example\.invalid · default · Sessions · Codex 0\.144\.3.*0\.168\.0/);
+assert.doesNotMatch(relayTable, /\bmain\b/);
 const accessOff = {
   ...legacy,
   server: { state: 'running', relay: 'disabled', management: 'external' },
@@ -297,25 +300,28 @@ const mixed = formatStatus({
   ],
 });
 const header = mixed.find((line) => line.startsWith('CODEX'));
-const weeklyRow = mixed.find((line) => line.startsWith('weekly '));
+const weeklyRow = mixed.find((line) => line.startsWith('weekly@example.invalid '));
 assert.ok(header && weeklyRow && header.includes('5h used') && header.includes('7d used'));
 assert.equal(weeklyRow.slice(header.indexOf('5h used'), header.indexOf('7d used')).trim(), '');
 assert.match(
-  mixed.find((line) => line.startsWith('dual ')),
+  mixed.find((line) => line.startsWith('dual@example.invalid ')),
   /0% +100%/,
 );
 
 const old = { ...codex, observedAt: new Date(Date.now() - 20 * 60_000).toISOString() };
 const oldText = formatStatus({ ...status, accounts: [account('weekly', 'codex', old)] }).join('\n');
-assert.match(oldText, /weekly +100% \(old\)/);
+assert.match(oldText, /weekly@example\.invalid +100% \(old\)/);
 console.log('PASS status marks readings older than 15 minutes as old');
 
 const text = formatStatus(status).join('\n');
 assert.doesNotMatch(text, /\(old\)/);
 assert.match(text, /7d used/);
-assert.match(text, /weekly +100%/);
+assert.match(text, /weekly@example\.invalid +100%/);
 assert.doesNotMatch(text, /5h used|Unreported|weekly reported|7237\.752/);
-assert.match(text, /drafts · Run dojo usage refresh claude drafts\./);
+assert.match(
+  text,
+  /drafts@example\.invalid · Run dojo usage refresh claude drafts@example\.invalid\./,
+);
 assert.equal(usageHint(hookMissing, true), 'Run dojo daemon install on this host.');
 assert.equal(usageHint(noReading, false), undefined);
 assert.equal(
@@ -331,7 +337,7 @@ assert.equal(
 
 assert.equal(
   items
-    .find(({ row }) => row.title === 'drafts')
+    .find(({ row }) => row.title === 'drafts@example.invalid')
     .detail.fields.find(({ label }) => label === 'Usage').value,
   'No reading yet. Select Refresh Claude usage.',
 );
@@ -414,7 +420,8 @@ const profileData = {
 };
 const localProfiles = testProfiles(profileData, undefined, true);
 const localDefault = localProfiles.find(({ row }) => row.tool === 'claude' && row.defaultProfile);
-assert.equal(localDefault.detail.title, 'main · Default profile');
+assert.equal(localDefault.detail.title, 'same@example.invalid · default');
+assert.equal(localDefault.row.title, 'same@example.invalid');
 assert.match(
   localDefault.detail.fields.find(({ label }) => label === 'Profile').value,
   /profile on this machine/,
@@ -425,7 +432,7 @@ assert.match(
 );
 assert.match(
   localProfiles
-    .find(({ row }) => row.title === 'drafts')
+    .find(({ row }) => row.title === 'drafts@example.invalid')
     .detail.fields.find(({ label }) => label === 'Desktop sign-in').value,
   /own sign-in.*first use/,
 );
@@ -436,7 +443,7 @@ assert.match(
   /CLI login/,
 );
 const remoteProfile = testProfiles(profileData, 'cloud.main', true)[0];
-assert.equal(remoteProfile.detail.title, 'work');
+assert.equal(remoteProfile.detail.title, 'same@example.invalid');
 assert.ok(!remoteProfile.detail.fields.some(({ label }) => label === 'Desktop sign-in'));
 const mixedDefault = accountItems(profileData, null, 'overview', new Map()).find(
   ({ row }) => row.tool === 'claude' && row.title === 'same@example.invalid',
@@ -482,7 +489,7 @@ for (const [width, height] of [
 }
 assert.match(
   renderView(geometry, { width: 80, height: 24 }).lines.map(stripStyle).join('\n'),
-  /main · Default/,
+  /same@example\.invalid/,
 );
 
 const projectFailure = {

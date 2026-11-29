@@ -1,0 +1,32 @@
+// Stands in for macOS `security` and keeps generic passwords as files in the test home.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const home = process.env.HOME;
+if (process.env.DOJO_TEST_ONLY !== '1' || !home)
+  throw new Error('An isolated test home is required.');
+const item = (account, service) => join(home, 'fixture-keychain', account, service);
+const option = (args, flag) => args[args.indexOf(flag) + 1];
+
+function run(args) {
+  const path = item(option(args, '-a'), option(args, '-s'));
+  if (args[0] === 'find-generic-password') {
+    if (!existsSync(path)) return 44;
+    process.stdout.write(readFileSync(path, 'utf8') + '\n');
+  } else if (args[0] === 'delete-generic-password') {
+    if (!existsSync(path)) return 44;
+    rmSync(path);
+  } else if (args[0] === 'add-generic-password') {
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, Buffer.from(option(args, '-X'), 'hex'));
+  } else return 2;
+  return 0;
+}
+
+const args = process.argv.slice(2);
+if (args[0] !== '-i') process.exit(run(args));
+// Interactive mode reads one command per line, with quoted values.
+let code = 0;
+for (const line of readFileSync(0, 'utf8').split('\n').filter(Boolean))
+  code ||= run([...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]));
+process.exit(code);

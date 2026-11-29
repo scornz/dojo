@@ -6,7 +6,11 @@ import { createServer } from 'node:net';
 import { once } from 'node:events';
 import { mkdir, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inTerminal } from './email-accounts.mjs';
 export async function verifyUsage({ home, native, env, run, account }) {
+  // Signing in sets up the usage status line.
+  const signIn = async () =>
+    assert.equal((await inTerminal(native, env, ['login', 'claude', account.name])).code, 0);
   const settings = join(home, '.claude', 'settings.json');
   const target = join(home, 'dotfiles', 'claude-settings.json');
   await mkdir(join(home, 'dotfiles'), { recursive: true, mode: 0o700 });
@@ -26,7 +30,7 @@ export async function verifyUsage({ home, native, env, run, account }) {
   await writeFile(join(home, '.local', 'bin', 'dojo'), '#!/bin/sh\nexec ' + q(native) + ' "$@"\n', {
     mode: 0o700,
   });
-  await run('add', 'claude', account.name);
+  await signIn();
   const changed = await readFile(target, 'utf8');
   assert.equal(await readlink(settings), target);
   assert.equal((await stat(target)).mode & 0o777, 0o640);
@@ -34,7 +38,7 @@ export async function verifyUsage({ home, native, env, run, account }) {
   const doc = JSON.parse(changed.replace(comment, ''));
   assert.equal(doc.statusLine.padding, 2);
   assert.ok(doc.unrelated);
-  await run('add', 'claude', account.name);
+  await signIn();
   assert.equal(await readFile(target, 'utf8'), changed);
   const reset = Math.floor(Date.now() / 1000) + 7200;
   const input =
@@ -198,7 +202,7 @@ export async function verifyUsage({ home, native, env, run, account }) {
     'PASS shared settings select the current home installation and preserve the existing command in uninstalled or legacy homes',
   );
   await writeFile(target, '{}\n');
-  await run('add', 'claude', account.name);
+  await signIn();
   const silent = JSON.parse(await readFile(target, 'utf8')).statusLine;
   assert.equal(silent.refreshInterval, 60);
   const silentCommand = silent.command;

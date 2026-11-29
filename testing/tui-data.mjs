@@ -386,17 +386,18 @@ try {
     '',
   ]);
   const auth = { ready() {}, update() {} };
-  for (const kind of ['add-account', 'login']) {
-    await runDashboardAction(
-      context,
-      { kind, tool: 'codex', account: 'work', host: 'test-host' },
-      auth,
-    );
+  // The dashboard asks for JSON, so dojo leaves its follow-up questions to the dashboard.
+  for (const [action, args] of [
+    [{ kind: 'add-account', tool: 'codex', host: 'test-host' }, ['add', 'codex']],
+    [
+      { kind: 'login', tool: 'codex', account: 'work', host: 'test-host' },
+      ['login', 'codex', 'work'],
+    ],
+  ]) {
+    await runDashboardAction(context, action, auth);
     assert.deepEqual((await readFile(join(peer, 'args'), 'utf8')).split('\0'), [
-      kind === 'login' ? 'login' : 'add',
-      'codex',
-      'work',
-      '--no-pair',
+      '--json',
+      ...args,
       '',
     ]);
     assert.equal((await readFile(join(peer, 'stdio'), 'utf8')).trim(), 'interactive');

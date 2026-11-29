@@ -28,7 +28,8 @@ works on your own computer and on machines you reach over SSH.
 
 ## Features
 
-- **Accounts.** Add more Claude or Codex logins to a machine. Your existing login is `main`.
+- **Accounts.** Add more Claude or Codex logins to a machine, each shown by its email. Your existing
+  login is the default account.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
   Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
@@ -57,16 +58,22 @@ Run `dojo` to open the dashboard. The first time, a short guide walks you throug
 replay it from **Settings → Get started**.
 
 ```sh
-dojo add claude work                        # add a Claude login named work
-dojo add codex personal                     # add a Codex login named personal
+dojo add claude                             # add a Claude account and sign in to it
+dojo add codex                              # add a Codex account and sign in to it
+dojo login claude                           # sign in the default Claude account again
+dojo login claude you@work.example          # sign in another Claude account again
 dojo status --all                           # usage on every machine
 dojo session list                           # list conversations
-dojo session continue <id> --account work   # continue a Claude conversation as work
-dojo open work terminal                     # open a shell signed in as work
+dojo session continue <id> --account work   # continue a Claude conversation on you@work.example
+dojo open work terminal                     # open a shell signed in as you@work.example
 dojo host add devbox                        # add a machine by its SSH alias
-dojo rc enable --account work               # turn on Remote Control for work
+dojo rc enable --account work               # turn on Remote Control for you@work.example
 dojo rc add ~/code/web --account work       # serve a folder through Remote Control
 ```
+
+Wherever a command takes an account, give its email, any part of the email that matches only one
+account, such as `work`, or `main` for the default account. If you sign in with a different email,
+`dojo login` keeps the account's own sign-in. For the default account, it asks first.
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.

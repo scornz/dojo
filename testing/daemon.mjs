@@ -84,6 +84,16 @@ try {
       '#!/bin/sh\nexec ' + quote(process.execPath) + ' ' + quote(fixture) + ' ' + tool + ' "$@"\n',
       { mode: 0o755 },
     );
+  // Keeps the real macOS Keychain out of reach.
+  await writeFile(
+    join(commands, 'security'),
+    '#!/bin/sh\nexec ' +
+      quote(process.execPath) +
+      ' ' +
+      quote(resolve('testing/fixtures/security.mjs')) +
+      ' "$@"\n',
+    { mode: 0o755 },
+  );
   await configure(profiles);
   await writeFile(
     join(profiles[0].dir, 'fixture-native-usage'),

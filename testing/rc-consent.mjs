@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { inTerminal } from './email-accounts.mjs';
 
 const exec = promisify(execFile),
   binary = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
@@ -75,10 +75,13 @@ try {
   }, 'the account without consent');
   assert.equal(waiting.server.state, 'unavailable');
   assert.equal(waiting.server.pid, undefined);
-  assert.match(waiting.server.message, /Run dojo rc enable --account main\.$/);
+  assert.match(waiting.server.message, /Run dojo rc enable\.$/);
   assert.equal(existsSync(join(profiles.main, 'fixture-rc-failed')), false);
-  assert.match((await dojo('status')).stdout, /main · .*dojo rc enable --account main/);
-  assert.match((await dojo('rc', 'list')).stdout, /unavailable · .*dojo rc enable --account main/);
+  assert.match(
+    (await dojo('status')).stdout,
+    /main@example\.invalid · default · .*Run dojo rc enable\./,
+  );
+  assert.match((await dojo('rc', 'list')).stdout, /unavailable · .*Run dojo rc enable\./);
   await assert.rejects(dojo('rc', 'enable'), /requires confirmation/);
   assert.equal(JSON.parse(await readFile(settings.main, 'utf8')).remoteDialogSeen, undefined);
   assert.deepEqual(await run('rc', 'enable', '--yes'), { account: 'main', enabled: true });
@@ -95,42 +98,22 @@ try {
     'PASS a Claude account without Remote Control consent starts nothing and names the fix; rc enable records it and starts the server',
   );
 
-  // Adding an account asks at a terminal and only explains the fix elsewhere.
-  const added = async (name) => {
-    const dir = join(config, 'claude', name, 'config');
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    await writeFile(
-      join(dir, 'fixture-account.json'),
-      JSON.stringify({ email: name + '@example.invalid' }),
-    );
-    return join(dir, '.claude.json');
+  // Adding an account asks at a terminal, and only explains the fix to the dashboard.
+  const add = async (email, args, answers) => {
+    await writeFile(join(home, 'fixture-next-login.json'), JSON.stringify({ email }));
+    const result = await inTerminal(binary, env, args, answers);
+    assert.equal(result.code, 0, result.out);
+    return result.out;
   };
-  const quiet = await added('quiet');
-  assert.match(
-    (await dojo('--json', 'add', 'claude', 'quiet')).stderr,
-    /Run dojo rc enable --account quiet to turn it on\./,
-  );
-  assert.equal(existsSync(quiet), false);
-  if (process.platform === 'linux') {
-    const asked = await added('asked');
-    const child = spawn('script', ['-qefc', q(binary) + ' add claude asked', '/dev/null'], {
-      cwd: home,
-      env: { ...env, SHELL: '/bin/sh', TERM: 'xterm' },
-      stdio: ['pipe', 'pipe', 'ignore'],
-    });
-    let output = '',
-      answered = false;
-    child.stdout.on('data', (chunk) => {
-      output += chunk;
-      if (answered || !output.includes('Enable Remote Control for Claude asked? [y/N]')) return;
-      answered = true;
-      child.stdin.write('y\r');
-    });
-    const [code] = await once(child, 'close');
-    assert.equal(code, 0, output);
-    assert.match(output, /claude\.ai\/code/);
-    assert.equal(JSON.parse(await readFile(asked, 'utf8')).remoteDialogSeen, true);
-  }
+  const quiet = await add('quiet@example.invalid', ['--json', 'add', 'claude']);
+  assert.match(quiet, /Run dojo rc enable --account quiet@example\.invalid to turn it on\./);
+  assert.doesNotMatch(quiet, /\[y\/N\]/);
+  assert.equal(existsSync(join(config, 'claude/account-2/config/.claude.json')), false);
+  const prompted = await add('asked@example.invalid', ['add', 'claude'], ['y']);
+  assert.match(prompted, /claude\.ai\/code/);
+  assert.match(prompted, /Enable Remote Control for Claude asked@example\.invalid\? \[y\/N\]/);
+  const answered = join(config, 'claude/account-3/config/.claude.json');
+  assert.equal(JSON.parse(await readFile(answered, 'utf8')).remoteDialogSeen, true);
   console.log(
     'PASS signing in asks to enable Remote Control at a terminal and prints the fix otherwise',
   );

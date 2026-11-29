@@ -40,7 +40,8 @@ export function matchAccount<T extends Named>(
   if (found.length === 1) return found[0];
   const kind = tool ? provider(tool) + ' account' : 'account';
   if (!found.length) throw new NoAccount(`No ${kind} matches ${query}.`);
-  if (new Set(found.map(accountLabel)).size === 1)
+  const tools = new Set(found.map((a) => a.tool));
+  if (tools.size > 1 && found.length === tools.size)
     throw new Error(
       `${query} matches a Claude and a Codex account. Add --tool claude or --tool codex.`,
     );
