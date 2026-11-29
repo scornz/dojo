@@ -464,7 +464,11 @@ export function accountItems(
             metrics: meters,
           },
           entity: { kind: 'group', entries },
-          detail: { title: email, subtitle: provider + ' account', fields },
+          detail: {
+            title: email,
+            subtitle: provider + ' account',
+            fields: [...fields, ...entries.flatMap(unavailableDesktop)],
+          },
         };
       });
   }

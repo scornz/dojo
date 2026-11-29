@@ -1333,7 +1333,21 @@ export class DashboardController {
   private actionsFor(e: Entity): Control[] {
     const btn = (key: string, label: string, fn: () => void, t?: Tone) =>
       this.button('detail:' + key, label, fn, t);
-    if (e.kind === 'group') return [];
+    // Desktop apps open only on this Mac, for profiles whose app check passed.
+    const desktop = (entries: Placement[]) => {
+      const ready = entries.filter(
+        (p) =>
+          process.platform === 'darwin' && !p.host.alias && p.account.desktop?.available === true,
+      );
+      return ready.map((p) =>
+        btn(
+          'desktop:' + p.account.name,
+          'Open desktop app' + (ready.length > 1 ? ' · ' + p.account.name : ''),
+          () => this.run({ kind: 'desktop', tool: p.account.tool, account: p.account.name }, [p]),
+        ),
+      );
+    };
+    if (e.kind === 'group') return desktop(e.entries);
     if (e.kind === 'host') {
       const h = e.host,
         out: Control[] = [];
@@ -1441,12 +1455,7 @@ export class DashboardController {
           this.run({ kind: 'terminal', tool: a.tool, account: a.name }, [p]),
         ),
       );
-      if (process.platform === 'darwin' && a.desktop?.available === true)
-        out.push(
-          btn('desktop', 'Open desktop', () =>
-            this.run({ kind: 'desktop', tool: a.tool, account: a.name }, [p]),
-          ),
-        );
+      out.push(...desktop([p]));
       if (a.name !== 'main')
         out.push(
           btn(
