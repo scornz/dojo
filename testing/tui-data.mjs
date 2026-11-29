@@ -10,7 +10,7 @@ import {
   codexReading,
   currentReading,
 } from '../apps/cli/src/usage/reading.ts';
-import { withUsageHook } from '../apps/cli/src/usage/install.ts';
+import { withUsageHook, withoutUsageHook } from '../apps/cli/src/usage/install.ts';
 import { billingDetails } from '../apps/cli/src/usage/display.ts';
 import { combineClaudeUsage, cachedUsage, UsagePoller } from '../apps/cli/src/usage/sources.ts';
 import { createContext } from '../apps/cli/src/core/context.ts';
@@ -30,6 +30,9 @@ assert.equal(
   ).statusLine.refreshInterval,
   29,
 );
+const settings = '{\n  "theme": "dark"\n}\n';
+assert.deepEqual(JSON.parse(withoutUsageHook(withUsageHook(settings))), { theme: 'dark' });
+assert.equal(withoutUsageHook(settings), settings);
 const capture = new Date('2026-01-01T00:00:00Z'),
   later = capture.getTime() + 16 * 60_000;
 const weekly = claudeReading(

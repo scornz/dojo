@@ -25,11 +25,10 @@ const prefix =
   bin +
   ' _usage-status-line';
 const silent = prefix + '; else cat >/dev/null; fi' + marker;
-export const installedUsageCommand = (value: unknown): boolean =>
+const forward = [prefix + ' --forward; else cat; fi | (\n', '\n)' + marker] as const;
+export const installedUsageCommand = (value: unknown): value is string =>
   typeof value === 'string' &&
-  (value === silent ||
-    (value.startsWith(prefix + ' --forward; else cat; fi | (\n') &&
-      value.endsWith('\n)' + marker)));
+  (value === silent || (value.startsWith(forward[0]) && value.endsWith(forward[1])));
 export function withUsageHook(text: string): string {
   const errors: ParseError[] = [];
   const settings = parse(text, errors, { allowTrailingComma: true });
@@ -61,15 +60,41 @@ export function withUsageHook(text: string): string {
   return applyEdits(text, edit);
 }
 
+// Takes dojo's status line out again. A status line it wrapped gets its own command back.
+export function withoutUsageHook(text: string): string {
+  const errors: ParseError[] = [];
+  const command = parse(text, errors, { allowTrailingComma: true })?.statusLine?.command;
+  if (errors.length || !installedUsageCommand(command)) return text;
+  const edit =
+    command === silent
+      ? modify(text, ['statusLine'], undefined, {})
+      : modify(
+          text,
+          ['statusLine', 'command'],
+          command.slice(forward[0].length, -forward[1].length),
+          {},
+        );
+  return applyEdits(text, edit);
+}
+
 export async function installUsageHook(ctx: Context): Promise<void> {
-  const home = await realpath(ctx.paths.home);
-  let config = accountPaths(ctx, { tool: 'claude', name: 'main' }).config;
+  const config = accountPaths(ctx, { tool: 'claude', name: 'main' }).config;
   try {
     await mkdir(config, { mode: 0o700 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  config = await realpath(config);
+  await editSettings(ctx, withUsageHook);
+}
+
+export async function removeUsageHook(ctx: Context): Promise<void> {
+  const config = accountPaths(ctx, { tool: 'claude', name: 'main' }).config;
+  if (await stat(config).then(Boolean, () => false)) await editSettings(ctx, withoutUsageHook);
+}
+
+async function editSettings(ctx: Context, edit: (text: string) => string): Promise<void> {
+  const home = await realpath(ctx.paths.home);
+  const config = await realpath(accountPaths(ctx, { tool: 'claude', name: 'main' }).config);
   const directory = await stat(config);
   if (
     !config.startsWith(home + sep) ||
@@ -104,7 +129,7 @@ export async function installUsageHook(ctx: Context): Promise<void> {
     } catch (error) {
       if (exists || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    const changed = withUsageHook(old);
+    const changed = edit(old);
     if (changed === old) return;
     if (!exists) {
       await writeFile(path, changed, { flag: 'wx', mode });
@@ -114,7 +139,7 @@ export async function installUsageHook(ctx: Context): Promise<void> {
     await writeFile(temporary, changed, { flag: 'wx', mode });
     await chmod(temporary, mode);
     if ((await readFile(path, 'utf8')) !== old)
-      throw new Error('Claude settings changed during setup. Retry dojo daemon install.');
+      throw new Error('Claude settings changed while dojo was editing them. Try again.');
     await rename(temporary, path);
     temporary = undefined;
   } finally {
