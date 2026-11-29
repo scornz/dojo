@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { lstat, readFile, realpath, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parse, stringify, type TomlTable } from 'smol-toml';
@@ -78,23 +78,40 @@ export function accountEnv(context: Context, account: Account): NodeJS.ProcessEn
   return env;
 }
 
+export function homeFolder(context: Context): Promise<string> {
+  return realpath(context.paths.home).catch(() => context.paths.home);
+}
+
+// An account with no folder chosen serves the home folder. Older versions served an empty
+// ~/.dojo/host instead and read hostFolder for it, so hostFolder stays in the file.
+function serveHome(config: MachineConfig, home: string) {
+  const old = join(home, '.dojo', 'host');
+  config.hostFolder = home;
+  for (const { rc } of config.accounts) {
+    if (rc?.primary !== old) continue;
+    delete rc.primary;
+    if (rc.settings?.[old]) {
+      rc.settings[home] ??= rc.settings[old];
+      delete rc.settings[old];
+    }
+  }
+}
+
 async function readConfigDocument(
   context: Context,
 ): Promise<{ config: MachineConfig; document: TomlTable; exists: boolean }> {
   const path = join(context.paths.config, 'config.toml');
+  const home = await homeFolder(context);
   try {
     const document = parse(await readFile(path, 'utf8'));
     const config = machineSchema.parse(document);
     const keys = config.accounts.map(accountKey);
     if (new Set(keys).size !== keys.length) throw new Error('Duplicate accounts in ' + path);
+    serveHome(config, home);
     return { config, document, exists: true };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    const config: MachineConfig = {
-      hostFolder: join(context.paths.config, 'host'),
-      hosts: [],
-      accounts: [],
-    };
+    const config: MachineConfig = { hostFolder: home, hosts: [], accounts: [] };
     return { config, document: {}, exists: false };
   }
 }
@@ -161,7 +178,9 @@ export async function adoptMain(context: Context, firstInstall = false): Promise
       if (!c.accounts.some((a) => a.tool === tool && a.name === 'main'))
         c.accounts.push({ tool, name: 'main' });
   });
-  if (config.hostFolder === join(context.paths.config, 'host'))
-    await mkdir(config.hostFolder, { recursive: true, mode: 0o700 });
+  // Remove the folder older versions served, if it is still empty. Claude's records of it stay.
+  const old = join(context.paths.config, 'host');
+  const info = await lstat(old).catch(() => undefined);
+  if (info?.isDirectory() && info.uid === process.getuid?.()) await rmdir(old).catch(() => {});
   return config;
 }

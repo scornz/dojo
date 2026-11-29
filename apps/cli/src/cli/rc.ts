@@ -25,6 +25,7 @@ import {
   planClaudeProjectChange,
   editClaudeProjects,
   remoteControlNotice,
+  remoteControlQuestion,
 } from '../daemon/claude-projects.ts';
 import { onHost } from '../daemon/diagnostics.ts';
 import { runRegisteredOnHost } from '../hosts/remote.ts';
@@ -252,7 +253,7 @@ export function registerRc(program: Command, context: Context) {
     .description('Turn on Remote Control for this account')
     .addOption(accountOption())
     .addOption(hostOption())
-    .option('--yes', 'Enable without prompting')
+    .option('--yes', 'Approve Remote Control and its folder without prompting')
     .action(async (o: { account: string; host?: string; yes?: boolean }) => {
       const account = o.host ? undefined : await findAccount(context, o.account, 'claude');
       const where =
@@ -265,9 +266,19 @@ export function registerRc(program: Command, context: Context) {
           context,
           'Enabling Remote Control requires confirmation. Use --yes to confirm.',
         );
-        if (
-          !(await askYes(context, where + '. ' + remoteControlNotice + ' Enable Remote Control?'))
-        ) {
+        // The host asks itself, since it knows which folder the account serves.
+        if (o.host) {
+          const asked = await runRegisteredOnHost(
+            context,
+            o.host,
+            ['rc', 'enable', '--account', o.account],
+            true,
+          );
+          if (asked.code !== 0)
+            throw new Error('Remote Control was not enabled on ' + safeDisplay(o.host) + '.');
+          return;
+        }
+        if (!(await askYes(context, remoteControlQuestion(account!)))) {
           context.stdout('Remote Control unchanged.');
           return;
         }
@@ -329,7 +340,7 @@ export function registerRc(program: Command, context: Context) {
       context.stdout(context.json ? JSON.stringify(saved) : savedText(saved));
     });
   for (const [action, description] of [
-    ['set-primary', 'Set the primary project folder'],
+    ['set-primary', 'Set the primary project folder (your home folder by default)'],
     ['add', 'Serve an additional project folder'],
     ['remove', 'Stop serving an additional project folder'],
   ] as const) {

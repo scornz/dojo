@@ -69,7 +69,7 @@ const both = () =>
 const environment = (log, who, verb) =>
   log.find((e) => e.who === who && e.text.startsWith(verb + ' '))?.text.split(' ')[1];
 try {
-  for (const dir of [bin, repo, join(config, 'host'), ...Object.values(profiles)])
+  for (const dir of [bin, join(repo, '.git'), ...Object.values(profiles)])
     await mkdir(dir, { recursive: true, mode: 0o700 });
   await mkdir(join(profiles.main, 'projects'), { mode: 0o700 });
   await symlink(join(profiles.main, 'projects'), join(profiles.work, 'projects'));

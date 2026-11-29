@@ -57,25 +57,14 @@ export async function recordRemoteControlConsent(context: Context, account: Acco
 export async function startClaude(
   context: Context,
   account: Account,
-  hostFolder: string,
+  folder: string,
   args: string[],
   log: string,
   onExit: (code: number) => void,
 ): Promise<ProcessIdentity> {
-  const cwd = await realpath(hostFolder);
-  if (cwd !== hostFolder) throw new Error('The configured project directory changed.');
-  const defaultFolder = join(context.paths.config, 'host');
-  const ownedDefault = await lstat(defaultFolder).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'ENOENT') throw e;
-  });
-  if (
-    ownedDefault?.isDirectory() &&
-    ownedDefault.uid === process.getuid?.() &&
-    (ownedDefault.mode & 0o022) === 0 &&
-    (await realpath(defaultFolder)) === cwd
-  )
-    await ensureClaudeTrust(context, account, cwd);
-  else if (!(await isClaudeProjectTrusted(context, account, cwd)))
+  const cwd = await realpath(folder);
+  if (cwd !== folder) throw new Error('The configured project directory changed.');
+  if (!(await isClaudeProjectTrusted(context, account, cwd)))
     throw new Error('This folder needs explicit Claude project trust.');
   await rm(log, { force: true });
   const child = context.runner.start(['claude', 'remote-control', ...args], {

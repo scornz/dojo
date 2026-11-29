@@ -61,7 +61,7 @@ const started = async (name, folder, other) => {
   return { ...row, args: await launched(name, row.pid) };
 };
 try {
-  for (const dir of [bin, repo, extra, join(config, 'host'), ...Object.values(profiles)])
+  for (const dir of [bin, join(repo, '.git'), join(extra, '.git'), ...Object.values(profiles)])
     await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFile(
     join(bin, 'claude'),
@@ -81,7 +81,13 @@ try {
   for (const [name, dir] of Object.entries(profiles)) {
     await writeFile(join(dir, 'fixture-account.json'), JSON.stringify({ email: emails[name] }));
     const settings = join(name === 'main' ? home : dir, '.claude.json');
-    await writeFile(settings, JSON.stringify({ remoteDialogSeen: true }));
+    await writeFile(
+      settings,
+      JSON.stringify({
+        remoteDialogSeen: true,
+        projects: { [home]: { hasTrustDialogAccepted: true } },
+      }),
+    );
   }
 
   // Options given with the folder apply from the first start.
@@ -109,7 +115,7 @@ try {
   assert.equal(work.args.name, 'alt');
   assert.deepEqual(work.settings, { spawn: 'worktree', name: 'alt', capacity: 4 });
   assert.equal(work.pending, undefined);
-  const main = await started('main', join(config, 'host'));
+  const main = await started('main', home);
   assert.deepEqual(
     [main.args.spawn, main.args.capacity, main.args.prefix, main.args.name],
     ['same-dir', null, 'main', null],
@@ -117,7 +123,7 @@ try {
   const mainExtra = await started('main', extra);
   assert.equal(mainExtra.args.spawn, 'worktree');
   assert.match(mainExtra.args.prefix, /^main-extra-[a-f0-9]{8}$/);
-  const automatic = await started('account-2', join(config, 'host'));
+  const automatic = await started('account-2', home);
   assert.equal(automatic.args.prefix, 'pat.lee');
   console.log(
     'PASS rc set-primary and rc add save spawn mode, name and capacity, and new servers start with them; default names stay main, the account name, or the email for an automatic id',
@@ -162,6 +168,14 @@ try {
   );
   await assert.rejects(dojo('rc', 'set', repo, '--account', 'work'), /Choose --spawn/);
   await assert.rejects(
+    dojo('rc', 'set', '~', '--account', 'main', '--spawn', 'worktree'),
+    /not in a git repository, which --spawn worktree needs/,
+  );
+  await assert.rejects(
+    dojo('rc', 'add', bin, '--account', 'main', '--spawn', 'worktree', '--yes'),
+    /not in a git repository/,
+  );
+  await assert.rejects(
     dojo('rc', 'set', repo, '--account', 'work', '--spawn', 'elsewhere'),
     /Allowed choices are same-dir, worktree, session/,
   );
@@ -169,13 +183,15 @@ try {
   assert.deepEqual((await project('work', repo)).settings, { spawn: 'session', name: 'alt' });
   await run('rc', 'set', repo, '--account', 'work', '--reset');
   assert.equal((await project('work', repo)).settings, undefined);
-  await run('rc', 'set', '~/.dojo/host', '--account', 'main', '--name', 'home');
-  assert.deepEqual((await project('main', join(config, 'host'))).settings, { name: 'home' });
+  await run('rc', 'set', '~', '--account', 'main', '--name', 'home');
+  assert.deepEqual((await project('main', home)).settings, { name: 'home' });
+  await run('rc', 'remove', extra, '--account', 'main', '--yes');
+  assert.deepEqual((await project('main', home)).settings, { name: 'home' });
   await run('rc', 'set', repo, '--account', 'work', '--name', 'gone');
-  await run('rc', 'set-primary', join(config, 'host'), '--account', 'work', '--yes');
+  await run('rc', 'set-primary', home, '--account', 'work', '--yes');
   assert.doesNotMatch(await readFile(join(config, 'config.toml'), 'utf8'), /gone/);
   console.log(
-    'PASS rc set rejects bad options and unserved folders, drops capacity for session mode, resets, and settings leave with their folder',
+    'PASS rc set rejects bad options, unserved folders and worktrees outside git, drops capacity for session mode, resets, and settings leave with their folder',
   );
 } finally {
   try {

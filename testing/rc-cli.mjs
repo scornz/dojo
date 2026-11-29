@@ -61,7 +61,7 @@ try {
     { mode: 0o700 },
   );
   for (const h of [home, peer]) {
-    await mkdir(join(h, '.dojo', 'host'), { recursive: true, mode: 0o700 });
+    await mkdir(join(h, '.dojo'), { recursive: true, mode: 0o700 });
     await mkdir(join(h, '.local', 'bin'), { recursive: true, mode: 0o700 });
     const installed = join(h, '.local', 'bin', 'dojo');
     await link(binary, installed).catch((e) => {
@@ -85,7 +85,7 @@ try {
   const at = ['--account', 'main', '--host', 'testbox'];
   const prior = await json('list', ...at);
   assert.equal(prior.daemon, 'offline');
-  assert.equal(prior.projects[0].folder, join(peer, '.dojo', 'host'));
+  assert.equal(prior.projects[0].folder, peer);
   assert.equal(prior.projects[0].state, 'unreported');
   const raw = "~/first project's directory";
   const plan = await json('set-primary', raw, ...at, '--preview');
@@ -105,7 +105,7 @@ try {
   const unchanged = await json('set-primary', raw, ...at, '--preview');
   assert.equal(unchanged.change, false);
   assert.equal((await json('list', ...at)).projects[0].folder, work);
-  assert.equal((await json('list')).projects[0].folder, join(home, '.dojo', 'host'));
+  assert.equal((await json('list')).projects[0].folder, home);
   await assert.rejects(remote('remove', raw, ...at, '--yes'), /primary/);
   const one = await json('add', 'extra project', ...at, '--preview');
   await rename(extra, extra + ' original');
