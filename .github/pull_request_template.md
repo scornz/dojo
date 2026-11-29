@@ -1,19 +1,5 @@
-> [!NOTE] tl;dr <!-- Say what this change does and why it matters. -->
+<!-- One plain sentence on what changed and why. Keep the body under 100 words. -->
 
-### Summary
+- <!-- 2–4 short bullets of notable changes. Leave out what the diff already shows. -->
 
-<!-- Explain the change and its motivation in language a reviewer can follow without opening the diff. -->
-
-<details>
-<summary><b>Testing</b></summary>
-
-<!-- List the behavior covered by new tests, or write N/A. -->
-
-</details>
-
-<details>
-<summary><b>E2E Testing</b></summary>
-
-<!-- Include this section when you ran a smoke or end-to-end check. Record the commands and observed results. -->
-
-</details>
+Testing: <!-- What you ran and what happened, or N/A with a reason. -->
