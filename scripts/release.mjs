@@ -19,13 +19,14 @@ if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== tag
     `Triggering tag ${process.env.GITHUB_REF_NAME ?? '(missing)'} does not match package version ${tag}.`,
   );
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const targets = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const assets = {};
-for (const target of ['darwin-arm64', 'linux-x64']) {
+for (const target of targets) {
   const name = `dojo-${target}`;
   const binary = readFileSync(`dist/${name}`);
   assets[target] = { name, sha256: digest(binary), size: binary.length };
 }
-const hostTarget = process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64';
+const hostTarget = `${process.platform}-${process.arch}`;
 const smoke = spawnSync(resolve(`dist/dojo-${hostTarget}`), ['version'], {
   encoding: 'utf8',
   env: { ...process.env, DOJO_NO_UPDATE: '1' },
@@ -52,13 +53,15 @@ let manifest = {
   published_at: new Date().toISOString(),
   assets,
 };
-const installer = readFileSync('scripts/install.sh', 'utf8')
+let installer = readFileSync('scripts/install.sh', 'utf8')
   .replaceAll('@VERSION@', version)
-  .replaceAll('@REPOSITORY@', repository)
-  .replaceAll('@DARWIN_SHA256@', assets['darwin-arm64'].sha256)
-  .replaceAll('@DARWIN_SIZE@', String(assets['darwin-arm64'].size))
-  .replaceAll('@LINUX_SHA256@', assets['linux-x64'].sha256)
-  .replaceAll('@LINUX_SIZE@', String(assets['linux-x64'].size));
+  .replaceAll('@REPOSITORY@', repository);
+for (const target of targets) {
+  const key = target.toUpperCase().replace('-', '_');
+  installer = installer
+    .replaceAll(`@${key}_SHA256@`, assets[target].sha256)
+    .replaceAll(`@${key}_SIZE@`, String(assets[target].size));
+}
 writeFileSync('dist/install.sh', installer, { mode: 0o755 });
 const writeManifest = () =>
   writeFileSync('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
@@ -109,7 +112,7 @@ if (latest.status === 0) {
     throw new Error(`Refusing to publish ${tag}: latest is already ${previous}.`);
 } else if (!/release not found|404|Not Found/i.test(latest.stderr))
   throw new Error(latest.stderr.trim());
-const names = ['dojo-darwin-arm64', 'dojo-linux-x64', 'manifest.json', 'install.sh'];
+const names = [...targets.map((target) => `dojo-${target}`), 'manifest.json', 'install.sh'];
 const downloads = mkdtempSync(join(tmpdir(), 'dojo-publish-'));
 try {
   if (release) {

@@ -15,7 +15,8 @@ export const buildRevision =
   typeof DOJO_BUILD_REVISION === 'string' ? DOJO_BUILD_REVISION : undefined;
 
 export const version = typeof DOJO_VERSION === 'undefined' ? '0.0.0-dev' : DOJO_VERSION;
-export type PlatformTarget = 'darwin-arm64' | 'linux-x64';
+export const platformTargets = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'] as const;
+export type PlatformTarget = (typeof platformTargets)[number];
 
 export interface DojoPaths {
   home: string;
@@ -40,7 +41,7 @@ export function pathsFor(home = homedir()): DojoPaths {
 }
 
 export function platformTarget(platform = process.platform, arch = process.arch): PlatformTarget {
-  if (platform === 'darwin' && arch === 'arm64') return 'darwin-arm64';
-  if (platform === 'linux' && arch === 'x64') return 'linux-x64';
-  throw new Error(`Dojo supports Apple Silicon Macs and Linux x64; received ${platform}-${arch}.`);
+  const target = `${platform}-${arch}`;
+  if (platformTargets.includes(target as PlatformTarget)) return target as PlatformTarget;
+  throw new Error(`Dojo supports macOS and Linux on arm64 and x64; received ${target}.`);
 }

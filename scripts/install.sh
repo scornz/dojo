@@ -18,9 +18,11 @@ if [ -z "$from_dir" ]; then
   printf '%s\n' "$repository" | LC_ALL=C grep -Eq '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$' || { echo 'DOJO_RELEASE_REPOSITORY must be a GitHub owner/repository.' >&2; exit 1; }
 fi
 case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) target='darwin-arm64'; digest='@DARWIN_SHA256@'; size='@DARWIN_SIZE@' ;;
-  Linux-x86_64) target='linux-x64'; digest='@LINUX_SHA256@'; size='@LINUX_SIZE@' ;;
-  *) echo 'Dojo supports Apple Silicon Macs and Linux x64.' >&2; exit 1 ;;
+  Darwin-arm64) target='darwin-arm64'; digest='@DARWIN_ARM64_SHA256@'; size='@DARWIN_ARM64_SIZE@' ;;
+  Darwin-x86_64) target='darwin-x64'; digest='@DARWIN_X64_SHA256@'; size='@DARWIN_X64_SIZE@' ;;
+  Linux-aarch64|Linux-arm64) target='linux-arm64'; digest='@LINUX_ARM64_SHA256@'; size='@LINUX_ARM64_SIZE@' ;;
+  Linux-x86_64) target='linux-x64'; digest='@LINUX_X64_SHA256@'; size='@LINUX_X64_SIZE@' ;;
+  *) echo 'Dojo supports macOS and Linux on arm64 and x86_64.' >&2; exit 1 ;;
 esac
 # macOS does not ship GNU timeout. Keep the timer pipes separate from probe output.
 bounded() (

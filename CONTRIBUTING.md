@@ -36,15 +36,15 @@ HOME="$PWD/.sandbox/verify-home" DOJO_NO_UPDATE=1 node scripts/release.mjs --pre
 HOME="$PWD/.sandbox/verify-home" DOJO_NO_UPDATE=1 node testing/release.mjs
 ```
 
-The smoke test runs on the current platform. CI checks both Linux x64 and macOS arm64.
+The smoke test runs on the current platform. CI checks Linux and macOS on arm64 and x64.
 
 ## Manual pre-release checklist
 
 Use two real test accounts per provider, separate provider profiles, and disposable hosts for
 installation. Keep ordinary sign-ins, windows, and histories out of the test.
 
-- Prepare both artifacts and the manifest. Confirm the exact filenames, size, and SHA-256 for each
-  binary. On its native platform, run `<binary> version` with `DOJO_NO_UPDATE=1` and confirm it
+- Prepare all four artifacts and the manifest. Confirm the exact filenames, size, and SHA-256 for
+  each binary. On its native platform, run `<binary> version` with `DOJO_NO_UPDATE=1` and confirm it
   matches the manifest version.
 - Check both Claude accounts in the provider app. Each should connect to its own Remote Control
   server from the same host folder and answer a synthetic prompt. Verify Codex app-server identity

@@ -69,7 +69,7 @@ delete env.DOJO_BUILD_VERSION;
 if (!env.BUN_INSTALL_CACHE_DIR && process.env.HOME)
   env.BUN_INSTALL_CACHE_DIR = join(process.env.HOME, '.bun', 'install', 'cache');
 try {
-  command('pnpm', ['compile', 'linux-x64', 'darwin-arm64'], root, env);
+  command('pnpm', ['compile'], root, env);
   const darwin = join(dist, 'dojo-darwin-arm64');
   if (process.platform === 'darwin') {
     const verify = () => command('/usr/bin/codesign', ['--verify', '--strict', darwin], root, env);
@@ -93,25 +93,35 @@ try {
     }
   } else finalizeMacPreview(darwin);
   command(process.execPath, ['scripts/release.mjs', '--prepare-only'], root, env);
-  for (const target of ['darwin-arm64', 'linux-x64']) {
+  // Mach-O CPU types and ELF machine numbers for each target.
+  const machines = {
+    'darwin-arm64': 0x0100000c,
+    'darwin-x64': 0x01000007,
+    'linux-arm64': 183,
+    'linux-x64': 62,
+  };
+  for (const [target, machine] of Object.entries(machines)) {
     const file = openSync(join(dist, 'dojo-' + target), 'r');
     const header = Buffer.alloc(20);
     try {
       const count = readSync(file, header, 0, header.length, 0);
-      const valid =
-        target === 'darwin-arm64'
-          ? header.readUInt32LE(0) === 0xfeedfacf && header.readUInt32LE(4) === 0x0100000c
-          : header.readUInt32BE(0) === 0x7f454c46 &&
-            header[4] === 2 &&
-            header[5] === 1 &&
-            header.readUInt16LE(18) === 62;
+      const valid = target.startsWith('darwin')
+        ? header.readUInt32LE(0) === 0xfeedfacf && header.readUInt32LE(4) === machine
+        : header.readUInt32BE(0) === 0x7f454c46 &&
+          header[4] === 2 &&
+          header[5] === 1 &&
+          header.readUInt16LE(18) === machine;
       if (count !== header.length || !valid)
         throw new Error('Unexpected executable architecture for ' + target + '.');
     } finally {
       closeSync(file);
     }
   }
-  const files = ['dojo-darwin-arm64', 'dojo-linux-x64', 'manifest.json', 'install.sh'];
+  const files = [
+    ...Object.keys(machines).map((target) => 'dojo-' + target),
+    'manifest.json',
+    'install.sh',
+  ];
   for (const file of files) copyFileSync(join(dist, file), join(folder, file));
   const guide = readFileSync(join(root, 'scripts/preview-guide.md'), 'utf8')
     .replaceAll('@COMMIT@', commit)

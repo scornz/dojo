@@ -24,6 +24,14 @@ const identityPrefix = `{"product":"${productId}","version":"`;
 const currentProductGuard = `info=$(DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null) || exit 1
 case "$info" in '${identityPrefix}'*) ;; *) exit 1;; esac`;
 const connectionOptions = ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes'];
+// `uname -sm` output for each release binary.
+const unameTargets = new Map<string, PlatformTarget>([
+  ['Darwin arm64', 'darwin-arm64'],
+  ['Darwin x86_64', 'darwin-x64'],
+  ['Linux aarch64', 'linux-arm64'],
+  ['Linux arm64', 'linux-arm64'],
+  ['Linux x86_64', 'linux-x64'],
+]);
 
 function shellQuote(value: string): string {
   return "'" + value.replaceAll("'", "'\"'\"'") + "'";
@@ -96,13 +104,8 @@ DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null || echo unknown`;
   const [machine, raw = ''] = (
     await checkedSsh(context, host, script, 20_000, 'inspect the remote installation')
   ).split(/\r?\n/);
-  const target =
-    machine === 'Linux x86_64'
-      ? 'linux-x64'
-      : machine === 'Darwin arm64'
-        ? 'darwin-arm64'
-        : undefined;
-  if (!target) throw new Error(`${host} must be Linux x86_64 or macOS arm64.`);
+  const target = unameTargets.get(machine);
+  if (!target) throw new Error(`${host} must run macOS or Linux on arm64 or x86_64.`);
   return { target, missing: raw === 'missing', version: identifyProduct(raw)?.version };
 }
 

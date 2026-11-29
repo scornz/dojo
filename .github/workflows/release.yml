@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write # npm provenance
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v4
         with:
           pattern: dojo-*
@@ -43,3 +45,12 @@ jobs:
           mkdir -p "$HOME"
           chmod +x dist/dojo-*
           node scripts/release.mjs
+      - name: Publish npm packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo '::warning::NPM_TOKEN is not set, so the npm packages were not published.'
+            exit 0
+          fi
+          node npm/publish.mjs

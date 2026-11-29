@@ -15,9 +15,7 @@ const exec = promisify(execFile);
 const home = await realpath(
   await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'dojo-d-')),
 );
-const native = resolve(
-  'dist/dojo-' + (process.platform === 'linux' ? 'linux-x64' : 'darwin-arm64'),
-);
+const native = resolve(`dist/dojo-${process.platform}-${process.arch}`);
 const commands = join(home, '.local', 'bin');
 const config = join(home, '.dojo');
 const fixture = resolve('testing/fixtures/remote-cli.mjs');

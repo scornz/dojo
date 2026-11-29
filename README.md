@@ -14,7 +14,7 @@
 
 ## Get started
 
-Dojo 0.1.0 is a development prerelease for Apple silicon Macs and x86-64 Linux. Build a preview
+Dojo 0.1.0 runs on macOS and Linux, on arm64 and x64. Build a preview
 from a clean checkout with Node.js 22.5 or later and pnpm 10.32.1.
 
 ```sh

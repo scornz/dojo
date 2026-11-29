@@ -1,7 +1,7 @@
 {
   "name": "@dojo/cli",
   "version": "0.1.0",
-  "releaseStage": "prerelease",
+  "releaseStage": "stable",
   "description": "A local launcher for Claude and Codex accounts",
   "private": true,
   "license": "MIT",

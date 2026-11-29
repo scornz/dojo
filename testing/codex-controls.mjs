@@ -8,9 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const binary = resolve(
-  process.argv[2] ?? 'dist/dojo-' + (process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64'),
-);
+const binary = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
 const home = await realpath(
   await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'dojo-c-')),
 );

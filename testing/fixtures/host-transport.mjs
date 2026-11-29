@@ -26,7 +26,7 @@ if (tool === 'gh') {
   } else {
     assert.equal(args[1], 'download');
     const name = args[args.indexOf('--pattern') + 1];
-    assert.ok(['manifest.json', 'dojo-linux-x64', 'dojo-darwin-arm64'].includes(name));
+    assert.ok(name === 'manifest.json' || /^dojo-(darwin|linux)-(arm64|x64)$/.test(name));
     copyFileSync(join(releases, name), join(args[args.indexOf('--dir') + 1], name));
   }
 } else if (tool === 'ssh') {
