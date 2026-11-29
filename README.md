@@ -6,7 +6,7 @@
 <p align="center">A terminal dashboard for Claude Code and Codex accounts across your machines.</p>
 
 <p align="center">
-  <a href="https://github.com/scornz/dojo/actions/workflows/validate.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/validate.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/scornz/dojo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="#install"><img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux-lightgrey"></a>
 </p>

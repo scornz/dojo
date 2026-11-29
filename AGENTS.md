@@ -80,11 +80,42 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
 ## Releases
 
 - The version and release stage live in `apps/cli/package.json`. Change them in a PR.
-- Once it merges, tag that commit on `main` and push the tag, such as
-  `git tag v0.2.0 && git push origin v0.2.0`. The tag must match the version.
-- The tag starts the Release workflow. It runs the CI checks, publishes the GitHub release, then
-  publishes the npm packages.
 - npm trusts `release.yml` in `scornz/dojo` to publish the packages, so keep that file name and
   never add an npm token.
+- Self-update, the installer's `latest` link and the Homebrew tap only see published releases, never
+  drafts.
 - To try a build before a release, run `node scripts/preview.mjs`. Unpack the bundle it makes on a
   test machine and run `sh ./install.sh --from-dir "$PWD"` inside it.
+
+To release `v0.2.0`:
+
+1. Once the version change merges, tag that commit on `main` and push the tag:
+   `git tag v0.2.0 && git push origin v0.2.0`. The tag must match the version.
+2. The tag starts the `release` workflow. It runs CI, then drafts the GitHub release with the
+   binaries. Wait for it to pass: `gh run list --workflow release.yml`.
+3. Save the draft's notes with `gh release view v0.2.0 --json body -q .body > .sandbox/notes.md`.
+   They list the commits since the last tag. Rewrite them in the format below.
+4. Publish with your own `gh` login, not `GITHUB_TOKEN`, which starts no workflows:
+   `gh release edit v0.2.0 --notes-file .sandbox/notes.md --draft=false`.
+5. Publishing starts the `npm` job of `release`. Once it passes, check that
+   `npm view @scornz/dojo version` and `gh release view --json tagName` show the new version. The
+   tap's hourly `update` workflow then moves the formula to it. To run it now:
+   `gh workflow run update.yml -R scornz/homebrew-tap`.
+
+Release notes start with a header and a sentence or two on what the release does, then list the
+changes users see under Features and Fixes. Each bullet is one line ending with its PR number. Leave
+out docs, CI, refactors and tests, and drop an empty section.
+
+```markdown
+## dojo 0.2.0
+
+Sort the dashboard's accounts, and keep SSH hosts online through a dropped check.
+
+### Features
+
+- Sort accounts by name or by machine in the dashboard (#21)
+
+### Fixes
+
+- Retry an SSH check that drops once instead of marking the host offline (#24)
+```
