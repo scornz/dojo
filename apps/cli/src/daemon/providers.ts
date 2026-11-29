@@ -300,11 +300,13 @@ export async function startCodex(
     throw new CodexServiceError('The native Codex process record changed during startup.');
   if (record) await rm(path, { force: true });
   else if (await socketIsListening(context, nativeCodexSocket(context, account))) return undefined;
+  // In its own process group, as launchd stops the daemon's group when the daemon exits.
   const result = await context.runner.spawn(['codex', 'app-server', 'daemon', 'start'], {
     env: accountEnv(context, account),
     cwd: context.paths.home,
     timeoutMs: nativeStartupTimeoutMs,
     signal: context.signal,
+    detached: true,
   });
   if (result.code !== 0) {
     if (
