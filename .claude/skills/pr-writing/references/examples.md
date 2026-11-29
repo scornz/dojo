@@ -7,12 +7,19 @@ These are made-up dojo PRs. Copy the shape, not the facts.
 Title: `feat(hosts): show when each host last answered`
 
 ```markdown
+### Summary
+
 The host list now shows when each SSH host last answered, so stale hosts are easy to spot.
 
 - A host that misses three checks in a row is marked offline.
 - `dojo host list` prints the same time.
 
-Testing: `node testing/hosts.mjs` passes; checked by hand against a stopped devbox.
+<details>
+<summary><b>Testing</b></summary>
+
+`node testing/hosts.mjs` passes; checked by hand against a stopped devbox.
+
+</details>
 ```
 
 ## A fix
@@ -20,17 +27,24 @@ Testing: `node testing/hosts.mjs` passes; checked by hand against a stopped devb
 Title: `fix(usage): stop counting Codex usage twice after a restart`
 
 ```markdown
+### Summary
+
 Codex usage doubled after a daemon restart because dojo read old session logs again.
 
 - Dojo now remembers which logs it has read.
 - Wrong totals correct themselves on the next refresh.
 
-Testing: `node testing/usage.mjs`, plus a manual restart with two Codex sessions open.
+<details>
+<summary><b>Testing</b></summary>
+
+`node testing/usage.mjs`, plus a manual restart with two Codex sessions open.
+
+</details>
 ```
 
 ## Trimming a long draft
 
-The first draft, about 130 words:
+The first draft, about 120 words:
 
 ```markdown
 ### Summary
@@ -58,21 +72,28 @@ questions.
 </details>
 ```
 
-The trimmed version, 45 words:
+The trimmed version, 44 words:
 
 Title: `feat(tui): walk new users through adding an account`
 
 ```markdown
+### Summary
+
 A first run used to open an empty dashboard; now dojo walks you through adding an account.
 
 - The guide shows whenever no accounts are set up.
 - Esc skips it.
 
-Testing: `node testing/tui-layout.mjs` covers both screens; tried a first run with an empty HOME.
+<details>
+<summary><b>Testing</b></summary>
+
+`node testing/tui-layout.mjs` covers both screens; tried a first run with an empty HOME.
+
+</details>
 ```
 
 What went:
 
-- The headers, the `<details>` block and the "Why this matters" essay.
+- The "Why this matters" header and essay.
 - The file and symbol list, which the diff already shows.
 - The README update and the type check, which need no mention.
