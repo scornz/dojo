@@ -1,6 +1,6 @@
 import { installUsageHook } from '../usage/install.ts';
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { adoptMain } from '../accounts/config.ts';
@@ -143,6 +143,10 @@ function launchAgentPath(context: Context): string {
   return join(context.paths.home, 'Library', 'LaunchAgents', `${label}.plist`);
 }
 
+function unitPath(context: Context): string {
+  return join(context.paths.home, '.config', 'systemd', 'user', service);
+}
+
 async function writeLaunchAgent(context: Context): Promise<void> {
   const path = launchAgentPath(context);
   const target = `${launchDomain()}/${label}`;
@@ -272,7 +276,6 @@ export async function installDaemon(context: Context): Promise<Backend> {
   const release = await serviceLock(context);
   try {
     const backend = await serviceBackend(context);
-    const home = context.paths.home;
     const edits = backend === 'shell' ? await planRecoveryHooks(context) : [];
     await prepareInstalledAccounts(context);
     try {
@@ -286,7 +289,7 @@ export async function installDaemon(context: Context): Promise<Backend> {
         ['loginctl', 'enable-linger'],
         'enable systemd user lingering',
       );
-      const path = join(home, '.config', 'systemd', 'user', service);
+      const path = unitPath(context);
       const unit = systemdUnit(context);
       const existing = await readManagedFile(path);
       if (
@@ -313,6 +316,24 @@ export async function installDaemon(context: Context): Promise<Backend> {
     await startBackend(context, backend);
     await writeManagedFile(installedMarker(context), backend + '\n', 0o600);
     return backend;
+  } finally {
+    await release();
+  }
+}
+
+// Stops the daemon and its account servers, then removes the service and the shell recovery hooks.
+export async function uninstallDaemon(context: Context): Promise<void> {
+  const backend = await installedBackend(context);
+  await stopInstalledDaemon(context);
+  const release = await serviceLock(context);
+  try {
+    for (const edit of await planRecoveryHooks(context, false))
+      await writeManagedFile(edit.path, edit.text, edit.mode);
+    await rm(launchAgentPath(context), { force: true });
+    await rm(unitPath(context), { force: true });
+    if (backend === 'systemd')
+      await serviceCommand(context, ['systemctl', '--user', 'daemon-reload']);
+    await rm(installedMarker(context), { force: true });
   } finally {
     await release();
   }
