@@ -783,33 +783,14 @@ function logoRow(d: Drawing, frame: number, row: number, x: number, y: number, w
   }
 }
 
-function guide(d: Drawing, title: string, data: Guide, area: Area): void {
+function guide(d: Drawing, title: string, data: Guide, space: Area): void {
   const { canvas: c, palette: p } = d;
-  const inner = area.w - 6;
-  const x = area.x + 3;
-  panel(d, area);
-  const step = ' ' + (data.step + 1) + ' of ' + data.total + ' ';
-  const titleWidth = inner - columns(step) - 1;
-  c.text(x, area.y, titleWidth, ' ' + title + ' ', paint(p.accent, p.surface, true));
-  c.text(x, area.y, inner, step, paint(p.muted, p.surface), true);
-
-  // Back stays left and Next stays right on every step, so neither moves under the pointer.
+  const inner = space.w - 6;
+  const x = space.x + 3;
   const width = (control: Control) => Math.min(buttonWidth(control), inner);
-  const nav = area.y + area.h - 2;
   const [back, next] = [width(data.back), width(data.next)];
   const action = data.action && width(data.action);
   const shared = !action || back + action + next + 2 <= inner;
-  button(d, data.back, x, nav, Math.min(back, inner - next - 1));
-  button(d, data.next, x + inner - next, nav, next);
-  if (data.action && action)
-    button(
-      d,
-      data.action,
-      shared ? x + inner - next - action - 1 : x,
-      nav - Number(!shared),
-      action,
-    );
-  const bottom = nav - Number(!shared);
 
   type Block = { lines: ((y: number) => void)[] };
   const paragraph = (value: string, color: string): Block => ({
@@ -852,11 +833,34 @@ function guide(d: Drawing, title: string, data: Guide, area: Area): void {
   const drop = (block: Block) => {
     blocks = blocks.filter((item) => item !== block);
   };
+  // Each step is as tall as its content, centered in the space the drawer leaves.
   // Small terminals lose the logo, then spacing, then the closing note, then clip from the end.
-  const room = bottom - area.y - 1;
+  const chrome = 3 + Number(!shared);
+  const most = space.h - chrome;
   const lines = () => blocks.reduce((sum, block) => sum + block.lines.length, 0);
-  if (lines() + blocks.length + 1 > room) drop(art);
-  if (lines() > room) drop(note);
+  if (lines() + blocks.length + 1 > most) drop(art);
+  if (lines() > most) drop(note);
+  const room = Math.min(most, lines() + blocks.length + 1);
+  const area = { ...space, y: space.y + Math.floor((most - room) / 2), h: room + chrome };
+  panel(d, area);
+  const step = ' ' + (data.step + 1) + ' of ' + data.total + ' ';
+  const titleWidth = inner - columns(step) - 1;
+  c.text(x, area.y, titleWidth, ' ' + title + ' ', paint(p.accent, p.surface, true));
+  c.text(x, area.y, inner, step, paint(p.muted, p.surface), true);
+
+  // Back stays bottom left and Next bottom right on every step.
+  const nav = area.y + area.h - 2;
+  button(d, data.back, x, nav, Math.min(back, inner - next - 1));
+  button(d, data.next, x + inner - next, nav, next);
+  if (data.action && action)
+    button(
+      d,
+      data.action,
+      shared ? x + inner - next - action - 1 : x,
+      nav - Number(!shared),
+      action,
+    );
+  const bottom = nav - Number(!shared);
   const spare = room - lines();
   const padded = spare >= blocks.length + 1;
   let gaps = padded ? blocks.length - 1 : spare;
@@ -881,12 +885,12 @@ function drawer(d: Drawing, data: DashboardPanel): void {
   const w = Math.min(c.width - 4, data.guide ? 76 : wide ? 90 : 84);
   const qr = data.code?.qr === true;
   if (qr) c.fill(0, 1, c.width, 1, paint(p.text, p.canvas));
-  const branded = data.kind === 'info' || data.kind === 'welcome';
+  const info = data.kind === 'info';
   const available = c.height - (qr ? 4 : 6);
-  const h = branded ? Math.min(available, data.guide ? 18 : 19) : available;
+  const h = info ? Math.min(available, 19) : available;
   const area = {
     x: Math.floor((c.width - w) / 2),
-    y: qr ? 1 : branded ? Math.max(2, Math.floor((c.height - 2 - h) / 2)) : 2,
+    y: qr ? 1 : info ? Math.max(2, Math.floor((c.height - 2 - h) / 2)) : 2,
     w,
     h,
   };

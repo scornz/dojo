@@ -748,6 +748,12 @@ def run(binary):
     )
 
 
+def snug(term):
+    """The guide panel fits its step, so it never shows two blank rows in a row."""
+    blank = [y for y, row in term.rows.items() if re.fullmatch(r" *│ +│ *", row)]
+    assert blank and not any(y + 1 in blank for y in blank), "Guide panel has empty rows"
+
+
 def first_run(binary):
     with tempfile.TemporaryDirectory(prefix="dojo-welcome-", dir="/tmp") as root:
         home = Path(root)
@@ -763,12 +769,14 @@ def first_run(binary):
             logo_rows = [SGR.sub("", line) for _, line in ROW.findall(term.raw[before_logo:].decode("utf8", "replace"))]
             assert any("•" in line for line in logo_rows), "Logo badges did not move"
             assert term.label("│ ● ● │───────│ ● ● │"), "Logo did not settle"
+            snug(term)
             quiet = len(term.raw)
             term.pump(0.3)
             assert len(term.raw) == quiet, "Settled logo repainted"
             term.send(b"\r")
             term.wait_text("2 of 4")
             term.wait_text("found no Claude or Codex sign-ins")
+            snug(term)
             term.send(b"\x1b[D")
             term.wait_text("1 of 4")
             term.send(b"\x1b[C")
@@ -790,6 +798,7 @@ def first_run(binary):
             term.wait_text("4 of 4")
             term.wait_text("Overview, Sessions, Hosts")
             term.wait_text("Settings → Get started")
+            snug(term)
             term.send(b"\x1b[C")
             term.pump(0.2)
             assert term.label("4 of 4"), "Right arrow left the last step"
