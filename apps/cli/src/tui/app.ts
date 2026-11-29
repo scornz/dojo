@@ -60,7 +60,8 @@ export async function runTui(context: Context): Promise<void> {
     panelStarted = performance.now(),
     lastPanel: 'info' | 'welcome' | undefined,
     activitySince: number | undefined,
-    dashboard: AbortController | undefined;
+    dashboard: AbortController | undefined,
+    refreshAgain = false;
   const pending = new Map<string | undefined, AbortController>();
   const observed = new Map<string | undefined, number>();
   let queue: (string | undefined)[] = [];
@@ -330,10 +331,16 @@ export async function runTui(context: Context): Promise<void> {
     for (const request of pending.values()) request.abort();
     queue = [];
     dashboard = undefined;
+    refreshAgain = false;
     ui.refreshing = false;
   }
   function refresh(force: boolean) {
-    if (stopped || ui.busy || dashboard) return;
+    if (stopped || ui.busy) return;
+    // The running read may predate the change that prompted this request, so run once more.
+    if (dashboard) {
+      refreshAgain ||= force;
+      return;
+    }
     const request = new AbortController(),
       began = Date.now();
     dashboard = request;
@@ -413,7 +420,10 @@ export async function runTui(context: Context): Promise<void> {
           if (valid()) {
             dashboard = undefined;
             ui.refreshing = false;
-            paint();
+            if (refreshAgain) {
+              refreshAgain = false;
+              refresh(true);
+            } else paint();
           }
         }
       })(),
