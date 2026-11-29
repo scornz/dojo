@@ -42,12 +42,25 @@ export async function ensureClaudeTrust(
   }
   return cwd;
 }
+// Claude asks "Enable Remote Control?" once per profile and saves the answer here. Record it only
+// after the user confirmed in dojo.
+export async function hasRemoteControlConsent(context: Context, account: Account) {
+  return (await claudeProjectSettings(context, account)).doc.remoteDialogSeen === true;
+}
+export async function recordRemoteControlConsent(context: Context, account: Account) {
+  const { doc, file, mode } = await claudeProjectSettings(context, account);
+  if (doc.remoteDialogSeen === true) return;
+  doc.remoteDialogSeen = true;
+  await writeManagedFile(file, JSON.stringify(doc, null, 2) + '\n', mode);
+}
 
 export async function startClaude(
   context: Context,
   account: Account,
   hostFolder: string,
-  prefix = account.name,
+  prefix: string,
+  log: string,
+  onExit: (code: number) => void,
 ): Promise<ProcessIdentity> {
   const cwd = await realpath(hostFolder);
   if (cwd !== hostFolder) throw new Error('The configured project directory changed.');
@@ -64,6 +77,7 @@ export async function startClaude(
     await ensureClaudeTrust(context, account, cwd);
   else if (!(await isClaudeProjectTrusted(context, account, cwd)))
     throw new Error('This folder needs explicit Claude project trust.');
+  await rm(log, { force: true });
   const child = context.runner.start(
     [
       'claude',
@@ -74,14 +88,9 @@ export async function startClaude(
       prefix,
       ...(prefix === account.name ? [] : ['--name', prefix]),
     ],
-    {
-      env: accountEnv(context, account),
-      cwd,
-      stdio: 'ignore',
-      detached: true,
-    },
+    { env: accountEnv(context, account), cwd, logFile: log, detached: true },
   );
-  void child.completion.catch(() => {});
+  void child.completion.then((result) => onExit(result.code)).catch(() => {});
   try {
     if (!child.pid) await child.completion;
     const owned = child.pid && (await processIdentity(context, child.pid));

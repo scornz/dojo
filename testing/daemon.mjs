@@ -56,6 +56,10 @@ async function configure(accounts) {
     const email = a.tool + '-' + a.name + '@example.invalid';
     await mkdir(a.dir, { recursive: true });
     await writeFile(join(a.dir, 'fixture-account.json'), JSON.stringify({ email }));
+    // These accounts already answered Claude's Remote Control question.
+    const settings = join(a.name === 'main' ? home : a.dir, '.claude.json');
+    if (a.tool === 'claude' && !existsSync(settings))
+      await writeFile(settings, JSON.stringify({ remoteDialogSeen: true }));
     toml +=
       '\n[[accounts]]\ntool = "' + a.tool + '"\nname = "' + a.name + '"\nemail = "' + email + '"\n';
   }
@@ -379,11 +383,12 @@ for (const [program, args] of [
   [process.execPath, ['testing/cli.mjs', native]],
   [process.execPath, ['testing/shared-ssh.mjs', native]],
   [process.execPath, ['testing/claude-projects.mjs', native]],
+  [process.execPath, ['testing/rc-consent.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/remote-sign-in.mjs', native]],
   [process.execPath, ['testing/tui-theme.mjs']],
   ['python3', ['testing/tui-pty.py', native]],
 ]) {
-  const result = await exec(program, args, { timeout: 60_000 });
+  const result = await exec(program, args, { timeout: 120_000 });
   if (result.stdout.trim()) console.log(result.stdout.trim());
 }

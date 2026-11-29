@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createContext, type Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonRequest } from '../daemon/control.ts';
+import { offerRemoteControl } from '../daemon/claude-projects.ts';
 import { startInstalledDaemon } from '../daemon/install.ts';
 import {
   accountNameSchema,
@@ -107,7 +108,7 @@ export async function changeAccount(
   action: Action,
   tool: string,
   name: string,
-  pairDevices = true,
+  followUps = true,
 ): Promise<void> {
   const target: Account = { tool: toolSchema.parse(tool), name: accountNameSchema.parse(name) };
   if (action === 'remove' && name === 'main')
@@ -182,6 +183,7 @@ export async function changeAccount(
         } catch {
           context.stderr('Claude usage status-line setup could not be completed.');
         }
+        await offerRemoteControl(context, account, followUps);
       }
       await startInstalledDaemon(context);
       const status = (await daemonRequest(context, 'reconcile', { tool, name })) as DaemonStatus;
@@ -204,7 +206,7 @@ export async function changeAccount(
     );
     if (
       tool === 'codex' &&
-      pairDevices &&
+      followUps &&
       !context.json &&
       process.stdin.isTTY &&
       process.stderr.isTTY

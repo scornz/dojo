@@ -22,6 +22,13 @@ if ('ANTHROPIC_API_KEY' in process.env || 'OPENAI_API_KEY' in process.env)
 const session = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'];
 if (session.some((k) => process.env[k] === 'fixture-only'))
   throw new Error('Claude Code or Codex session variables leaked into the fixture.');
+// Claude keeps its first-run Remote Control answer in the profile's .claude.json.
+const consentRecorded = () => {
+  const file = process.env.CLAUDE_CONFIG_DIR
+    ? join(dir, '.claude.json')
+    : join(home, '.claude.json');
+  return existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).remoteDialogSeen === true;
+};
 const fixtureVersion = (name, fallback) =>
   existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8').trim() : fallback;
 const installedVersion = fixtureVersion(
@@ -214,6 +221,25 @@ if (
   }
   setTimeout(register, 0);
   setInterval(() => {}, 1000);
+} else if (
+  tool === 'claude' &&
+  args[0] === 'remote-control' &&
+  (existsSync(join(dir, 'fixture-rc-fails')) ||
+    existsSync(join(dir, 'fixture-rc-asks')) ||
+    !consentRecorded())
+) {
+  // Like Claude, a server without an answer to its first-run question asks, then gives up.
+  const fails = existsSync(join(dir, 'fixture-rc-fails'));
+  writeFileSync(join(dir, 'fixture-rc-failed'), Date.now() + '\n', { flag: 'a' });
+  process.stdout.write(fails ? 'Starting Remote Control\n' : 'Enable Remote Control? (y/n) ');
+  setTimeout(() => {
+    console.error(
+      fails
+        ? 'Error: fixture server failure'
+        : '\nRemote Control did not start: "Enable Remote Control?" got no answer.',
+    );
+    process.exit(1);
+  }, 1000);
 } else if (
   tool === 'claude' &&
   args[0] === 'remote-control' &&
