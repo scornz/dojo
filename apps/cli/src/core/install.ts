@@ -11,11 +11,11 @@ import {
   rememberBundle,
   verifyBundleFile,
 } from './bundle.ts';
-import { existingServiceEvidence, probeExecutable } from './product.ts';
-import { platformTarget } from './env.ts';
+import { existingServiceEvidence, installedEntry, probeExecutable } from './product.ts';
+import { isPreviewBuild, platformTarget } from './env.ts';
 import { defaultPreviewUpdates } from './update-policy.ts';
 import { acquireLock } from './lock.ts';
-import { compareVersions, releaseVersionSchema } from './update.ts';
+import { compareVersions, releaseVersionSchema, runInstalled } from './update.ts';
 
 export async function installBootstrap(
   context: Context,
@@ -125,7 +125,8 @@ export async function installBootstrap(
     }
     const { prepareInstalledAccounts } = await import('../daemon/install.ts');
     await prepareInstalledAccounts(context, !existing);
-    if (asset && (rememberSource || replace)) await defaultPreviewUpdates(context);
+    // Unpublished preview builds keep automatic updates off; releases leave them on.
+    if (isPreviewBuild) await defaultPreviewUpdates(context);
   } finally {
     if (temporary) await rm(temporary, { force: true });
     await release();
@@ -142,4 +143,16 @@ export async function installBootstrap(
   if (asset) await verifyBundleFile(context.paths.executable, asset);
   if (sourceBundle) await rememberBundle(context, sourceBundle);
   context.stdout(`Installed dojo ${installed} in ${context.paths.bin}.`);
+}
+
+// Homebrew and npm launch their copy with DOJO_BOOTSTRAP=1. On first run it installs itself as
+// ~/.local/bin/dojo with the daemon; every run then hands off to that copy, which updates itself.
+export async function handOff(context: Context, argv: readonly string[]): Promise<void> {
+  if (context.env.DOJO_NO_UPDATE === '1' || (await installedEntry(context))) return;
+  const installed = await probeExecutable(context, context.paths.executable).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  });
+  // Keep stdout for the handed-off command, such as --json output.
+  if (!installed) await installBootstrap({ ...context, stdout: context.stderr });
+  await runInstalled(context, argv);
 }

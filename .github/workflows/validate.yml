@@ -35,10 +35,13 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
           - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-26-intel, target: darwin-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -71,7 +74,7 @@ jobs:
     needs: build
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -84,7 +87,7 @@ jobs:
           pattern: dojo-*
           path: dist
           merge-multiple: true
-      - name: Check both complete artifacts and run native installer and updater
+      - name: Check all artifacts and run native installer and updater
         env:
           DOJO_NO_UPDATE: '1'
         run: |

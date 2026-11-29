@@ -1,4 +1,4 @@
-# Dojo 0.1.0 prerelease
+# Dojo 0.1.0 preview
 
 Use one Mac Terminal window for the walkthrough. Start with an idle devbox. Leave the machine your
 current session depends on until last. This bundle is build `@COMMIT@`.
@@ -33,7 +33,7 @@ test "$(uname -m)" = arm64 &&
   ./dojo-darwin-arm64 --json version
 ```
 
-Expect `{"product":"dojo","version":"0.1.0","stage":"prerelease"}`. Stop if any verification fails.
+Expect `{"product":"dojo","version":"0.1.0","stage":"stable"}`. Stop if any verification fails.
 Developer ID signing and notarization are separate distribution steps.
 
 ## 2. Install Dojo
@@ -191,8 +191,8 @@ an unverified external server.
 
 Local preview installation defaults automatic updates off and preserves a saved preference.
 `DOJO_NO_UPDATE=1` temporarily suppresses updater checks in this shell. Automatic updates select
-stable releases. Once a prerelease is published, `dojo update --version 0.1.0` requests that exact
-version. The verified bundle works before publication.
+stable releases. Once 0.1.0 is published, `dojo update --version 0.1.0` requests that exact version.
+The verified bundle works before publication.
 
 ## Check the dashboard and CLI
 

@@ -20,9 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const native = resolve(
-  process.argv[2] ?? 'dist/dojo-' + (process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64'),
-);
+const native = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
 const version = JSON.parse(await readFile('apps/cli/package.json', 'utf8')).version;
 const root = await mkdtemp(join(tmpdir(), 'dojo-host-test-'));
 const home = join(root, 'home');
@@ -72,7 +70,7 @@ try {
       '  *) exit 3 ;;\nesac\n',
   );
   const assets = {};
-  for (const platform of ['linux-x64', 'darwin-arm64']) {
+  for (const platform of ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']) {
     const name = 'dojo-' + platform;
     await writeFile(join(releases, name), artifact);
     assets[platform] = {

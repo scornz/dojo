@@ -31,12 +31,12 @@ if (top.status === 0 && resolve(top.stdout.trim()) === resolve('.')) {
   )
     revision = head.stdout.trim();
 }
+const supported = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const targets = process.argv.slice(2);
-if (!targets.length) targets.push('linux-x64', 'darwin-arm64');
+if (!targets.length) targets.push(...supported);
 mkdirSync('dist', { recursive: true });
 for (const target of targets) {
-  if (!['linux-x64', 'darwin-arm64'].includes(target))
-    throw new Error(`Unsupported target: ${target}`);
+  if (!supported.includes(target)) throw new Error(`Unsupported target: ${target}`);
   const build = spawnSync(
     'pnpm',
     [

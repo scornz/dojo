@@ -11,18 +11,14 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const dist = resolve('dist');
 const manifest = JSON.parse(await readFile(join(dist, 'manifest.json'), 'utf8'));
 const version = JSON.parse(await readFile('apps/cli/package.json', 'utf8')).version;
-const target =
-  process.platform === 'darwin' && process.arch === 'arm64'
-    ? 'darwin-arm64'
-    : process.platform === 'linux' && process.arch === 'x64'
-      ? 'linux-x64'
-      : undefined;
-assert.ok(target, 'Run on a supported native platform');
+const targets = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
+const target = `${process.platform}-${process.arch}`;
+assert.ok(targets.includes(target), 'Run on a supported native platform');
 const name = `dojo-${target}`;
 const native = join(dist, name);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -34,12 +30,12 @@ assert.equal(
 );
 assert.equal(manifest.version, version);
 assert.ok(Number.isFinite(Date.parse(manifest.published_at)));
-for (const os of ['darwin-arm64', 'linux-x64']) {
+for (const os of targets) {
   const file = `dojo-${os}`;
   const bytes = await readFile(join(dist, file));
   assert.deepEqual(manifest.assets[os], { name: file, size: bytes.length, sha256: digest(bytes) });
 }
-console.log('PASS both final binaries match the versioned manifest');
+console.log('PASS all final binaries match the versioned manifest');
 const sandbox = resolve('.sandbox');
 await mkdir(sandbox, { recursive: true });
 const root = await mkdtemp(join(sandbox, 'release-test-'));
@@ -233,6 +229,34 @@ esac
     assert.equal(run(installed, ['version']), nextVersion);
     console.log(`PASS explicit update installs the verified ${transport} release`);
   }
+  // A Homebrew or npm copy sets itself up on first run and then always defers to the managed copy.
+  const packagedHome = join(root, 'packaged-home');
+  const packaged = join(root, 'packaged', 'dojo');
+  await mkdir(dirname(packaged), { recursive: true });
+  await mkdir(packagedHome);
+  await copyFile(native, packaged);
+  const launch = (args, extra = {}) => {
+    const r = spawnSync(packaged, args, {
+      env: { ...env, HOME: packagedHome, DOJO_NO_UPDATE: undefined, DOJO_BOOTSTRAP: '1', ...extra },
+      timeout: 30_000,
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r;
+  };
+  const first = launch(['--json', 'version']);
+  assert.equal(JSON.parse(first.stdout).version, version);
+  assert.match(first.stderr, /Installed dojo/);
+  const managed = join(packagedHome, '.local/bin/dojo');
+  assert.equal(digest(await readFile(managed)), digest(await readFile(native)));
+  const identity = JSON.stringify({ product: 'dojo', version, stage: manifest.stage });
+  await writeFile(
+    managed,
+    `#!/bin/sh\nif [ "$*" = "--json version" ]; then echo '${identity}'; else echo "managed $*"; fi\n`,
+  );
+  assert.equal(launch(['status']).stdout.trim(), 'managed status');
+  assert.equal(launch(['version'], { DOJO_NO_UPDATE: '1' }).stdout.trim(), version);
+  console.log('PASS a package-manager copy installs the managed copy once, then hands off to it');
 } finally {
   await rm(root, { recursive: true, force: true });
 }
