@@ -201,7 +201,7 @@ try {
     [
       '#!/bin/sh',
       'set -eu',
-      `if [ "$1 $2" = "--json version" ]; then echo '{"product":"dojo-next","version":"0.1.0"}'; exit; fi`,
+      `if [ "$1 $2" = "--json version" ]; then echo '{"product":"dojo","version":"0.1.0"}'; exit; fi`,
       'if [ "$1 $2" = "--json status" ]; then cat "$HOME/status.json"; exit; fi',
       'if [ "$1 $2" = "--json session" ]; then cat "$HOME/sessions.json"; exit; fi',
       'printf "%s\\0" "$@" > "$HOME/args"',
@@ -315,7 +315,7 @@ try {
     JSON.stringify({
       schema: 1,
       host: 'remote-machine',
-      daemon: { pid: 42, version: '0.1.0', product: 'dojo-next' },
+      daemon: { pid: 42, version: '0.1.0', product: 'dojo' },
       updatedAt: now,
       accounts: [account],
     }),
@@ -481,8 +481,6 @@ try {
   assert.ok(early, 'Healthy and unavailable peers should both arrive before a slow peer');
   assert.equal(peak, 2);
   await writeFile(file, previous);
-  await mkdir(join(peer, '.config/dojo'), { recursive: true });
-  await writeFile(join(peer, '.config/dojo/recovery.json'), '{}');
   assert.ok((await readDashboard(context)).hosts[1].status);
   await writeFile(
     join(peer, '.local/bin/dojo'),
@@ -494,7 +492,7 @@ exit 2\n`,
   assert.ok((await readDashboard(context)).hosts[1].error);
   await assert.rejects(readFile(join(peer, 'unexpected-command')), { code: 'ENOENT' });
   console.log(
-    'PASS local-first dashboard, bounded incremental peer reads, scoped commands, real zero, expiry and read-only legacy hosts',
+    'PASS local-first dashboard, bounded incremental peer reads, scoped commands, real zero, expiry and read-only unrecognized hosts',
   );
 } finally {
   await rm(home, { recursive: true, force: true });

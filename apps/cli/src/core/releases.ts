@@ -2,15 +2,12 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from './context.ts';
 
-export const defaultReleaseRepository = 'kzn-code/dojo-next';
+export const defaultReleaseRepository = 'scornz/dojo';
 
 export function releaseRepository(context: Pick<Context, 'env'>): string {
-  const repository = context.env.DOJO_NEXT_RELEASE_REPOSITORY ?? defaultReleaseRepository;
-  if (
-    repository.toLowerCase() === 'kzn-code/dojo' ||
-    !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repository)
-  )
-    throw new Error('DOJO_NEXT_RELEASE_REPOSITORY must be a GitHub owner/repository.');
+  const repository = context.env.DOJO_RELEASE_REPOSITORY ?? defaultReleaseRepository;
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repository))
+    throw new Error('DOJO_RELEASE_REPOSITORY must be a GitHub owner/repository.');
   return repository;
 }
 

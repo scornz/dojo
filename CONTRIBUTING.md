@@ -63,9 +63,9 @@ installation. Keep ordinary sign-ins, windows, and histories out of the test.
 - Run `dojo open <name> terminal` from a terminal and verify the provider reports the intended test
   account. If both tools use that name, select `--tool claude` or `--tool codex`. Exit the test
   shell and check that the original terminal still uses its original account.
-- On a disposable host, try a fresh candidate install, repeat it, and exercise a v1 takeover.
-  Confirm that the new daemon starts, repeated setup leaves one daemon, and unrelated settings,
-  startup entries, and owned data survive. Check SSH host registration and local-only removal.
+- On a disposable host, try a fresh candidate install and repeat it. Confirm that the new daemon
+  starts, repeated setup leaves one daemon, and unrelated settings, startup entries, and owned data
+  survive. Check SSH host registration and local-only removal.
 - Close only test windows and sessions, stop disposable daemons, and restore any temporary test
   links. Leave ordinary provider profiles and existing sessions alone.
 

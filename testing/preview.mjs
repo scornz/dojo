@@ -23,10 +23,6 @@ const local = join(root, 'local'),
   peer = join(root, 'peer'),
   tools = join(root, 'tools'),
   files = join(root, 'preview files');
-const previousHelp = await readFile(
-  new URL('./fixtures/dojo-1.2.1-help.txt', import.meta.url),
-  'utf8',
-);
 const nativeTarget = process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64';
 const manifest = JSON.parse(await readFile(join(bundle, 'manifest.json'), 'utf8'));
 const name = 'dojo-' + nativeTarget,
@@ -59,38 +55,24 @@ const hash = async (file) =>
     .update(await readFile(file))
     .digest('hex');
 const install = () => run('/bin/sh', [join(files, 'install.sh'), '--from-dir', files]);
-const add = (success = true, dir = files, replaceLegacy = false) =>
-  run(
-    installed(local),
-    ['host', 'add', 'peer', '--from-dir', dir, ...(replaceLegacy ? ['--replace-legacy'] : [])],
-    success,
-  );
+const add = (success = true, dir = files) =>
+  run(installed(local), ['host', 'add', 'peer', '--from-dir', dir], success);
 const status = (home) =>
   JSON.parse(run(installed(local), ['--no-update', '--json', 'status'], true, home).stdout).daemon
     .pid;
 const events = async () =>
   (await readFile(join(root, 'events'), 'utf8')).trim().split('\n').filter(Boolean);
-async function replace(home, reported, lineage = 'current') {
+async function replace(home, reported, current = true) {
   const path = installed(home) + '.fixture';
-  const reply =
-    lineage === 'current'
-      ? JSON.stringify({ product: 'dojo-next', version: reported, stage: 'prerelease' })
-      : reported;
-  const help =
-    lineage === 'legacy'
-      ? previousHelp
-      : lineage === 'near-miss'
-        ? previousHelp.replace('Create and manage your Coder devboxes', 'List compatible hosts')
-        : lineage === 'pilot'
-          ? 'A local launcher for Claude and Codex accounts.\n  host\n  session\n  daemon'
-          : 'another program';
+  const reply = current
+    ? JSON.stringify({ product: 'dojo', version: reported, stage: 'prerelease' })
+    : reported;
   await writeFile(
     path,
     `#!/bin/sh
 case "$*" in
   version) echo '${reported}' ;;
   '--json version') echo '${reply}' ;;
-  --help) printf '%s\\n' '${help.replaceAll("'", "'\\''")}' ;;
   *) exit 1 ;;
 esac\n`,
     { mode: 0o700 },
@@ -130,8 +112,7 @@ try {
   await mkdir(dirname(installed(local)), { recursive: true });
   await symlink(otherBinary, installed(local));
   assert.match(
-    run('/bin/sh', [join(files, 'install.sh'), '--from-dir', files, '--replace-legacy'], false)
-      .stderr,
+    run('/bin/sh', [join(files, 'install.sh'), '--from-dir', files], false).stderr,
     /regular Dojo executable/,
   );
   await assert.rejects(readFile(invoked), { code: 'ENOENT' });
@@ -140,8 +121,7 @@ try {
   await mkdir(dirname(orphanUnit), { recursive: true });
   await writeFile(orphanUnit, 'old fixture unit');
   assert.match(
-    run('/bin/sh', [join(files, 'install.sh'), '--from-dir', files, '--replace-legacy'], false)
-      .stderr,
+    run('/bin/sh', [join(files, 'install.sh'), '--from-dir', files], false).stderr,
     /expected executable is missing/,
   );
   assert.equal(await readFile(orphanUnit, 'utf8'), 'old fixture unit');
@@ -193,10 +173,7 @@ try {
   add();
   assert.equal(status(peer), peerFirst);
   assert.equal((await events()).filter((e) => e === 'copy').length, copies);
-  const marker = join(peer, '.dojo/daemon/installed'),
-    oldConfig = join(peer, '.config/dojo');
-  await mkdir(oldConfig, { recursive: true });
-  await writeFile(join(oldConfig, 'recovery.json'), '{}');
+  const marker = join(peer, '.dojo/daemon/installed');
   await rename(marker, marker + '.saved');
   const peerBinary = installed(peer);
   await rename(peerBinary, peerBinary + '.saved');
@@ -205,7 +182,6 @@ try {
     `#!/bin/sh
 case "$*" in
  version|'--json version') echo 2.0.0 ;;
- --help) printf 'A local launcher for Claude and Codex accounts.\\n  host\\n  session\\n  daemon\\n' ;;
  *) touch "$HOME/unwanted-probe"; exit 3 ;;
 esac\n`,
     { mode: 0o700 },
@@ -214,7 +190,6 @@ esac\n`,
   await assert.rejects(readFile(join(peer, 'unwanted-probe')), { code: 'ENOENT' });
   await rename(peerBinary + '.saved', peerBinary);
   await rename(marker + '.saved', marker);
-  await rm(join(oldConfig, 'recovery.json'));
   const moved = files + ' moved';
   await rename(files, moved);
   const policyBefore = await policy(peer);
@@ -250,13 +225,9 @@ esac\n`,
   );
   run(installed(local), ['host', 'add', 'peer', '--start']);
   assert.ok(status(peer) > 1);
-  await replace(peer, '1.2.1', 'legacy');
-  await mkdir(join(peer, '.config/dojo'), { recursive: true });
-  await writeFile(join(peer, '.config/dojo/fixture-preserved'), 'original');
-  assert.match(add(false).stderr, /replace-legacy/);
-  add(true, files, true);
+  await replace(peer, '0.0.1');
+  add();
   assert.notEqual(status(peer), peerFirst);
-  assert.equal(await readFile(join(peer, '.config/dojo/fixture-preserved'), 'utf8'), 'original');
   const upgraded = status(peer);
   await writeFile(
     join(peer, '.dojo/config.toml'),
@@ -297,35 +268,21 @@ esac\n`,
     version.replace(/\d+$/, (patch) => String(Number(patch) + 1)),
   );
   assert.match(add(false).stderr, /newer Dojo version/);
-  await replace(peer, '1.2.1', 'legacy');
+  await replace(peer, '0.0.1');
   const older = await hash(installed(peer));
-  const legacyStamp = join(peer, '.config/dojo/update-stamp.json');
-  await writeFile(legacyStamp, JSON.stringify({ pinned_version: '1.2.1' }));
-  assert.match(add(false, files, true).stderr, /release pin/);
-  assert.equal(await hash(installed(peer)), older);
-  await rm(legacyStamp);
   await writeFile(
     join(peer, '.dojo/release-state.json'),
-    JSON.stringify({ pinned_version: '1.2.1' }),
+    JSON.stringify({ pinned_version: '0.0.1' }),
   );
-  assert.match(add(false, files, true).stderr, /release pin/);
+  assert.match(add(false).stderr, /release pin/);
   assert.equal(await hash(installed(peer)), older);
   await rm(join(peer, '.dojo/release-state.json'));
-  await replace(peer, '2.0.0', 'pilot');
-  await writeFile(
-    join(peer, '.dojo/update-stamp.json'),
-    JSON.stringify({ pinned_version: '2.0.0' }),
-  );
-  assert.match(add(false, files, true).stderr, /release pin/);
-  await rm(join(peer, '.dojo/update-stamp.json'));
-  await replace(peer, '1.2.1', 'near-miss');
-  const nearMiss = await hash(installed(peer));
-  assert.match(add(false, files, true).stderr, /could not be identified/);
-  assert.equal(await hash(installed(peer)), nearMiss);
-  await replace(peer, '1.2.1', 'unknown');
-  assert.match(add(false, files, true).stderr, /could not be identified/);
+  await replace(peer, '1.2.1', false);
+  const unknown = await hash(installed(peer));
+  assert.match(add(false).stderr, /could not be identified/);
+  assert.equal(await hash(installed(peer)), unknown);
   await rm(installed(peer));
-  assert.match(add(false, files, true).stderr, /could not be identified/);
+  assert.match(add(false).stderr, /could not be identified/);
   assert.ok(
     !(await events()).some((e) => e.startsWith('unexpected')),
     'Explicit preview mode contacted a release transport',

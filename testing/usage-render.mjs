@@ -58,7 +58,7 @@ const signedOut = {
 const status = {
   schema: 1,
   host: 'fixture',
-  daemon: { pid: 10, version: '0.1.0', product: 'dojo-next' },
+  daemon: { pid: 10, version: '0.1.0', product: 'dojo' },
   updatedAt: observedAt,
   accounts: [
     noReading,
@@ -403,7 +403,7 @@ const profileData = {
       host: status.host,
       status: { ...status, accounts: [defaultClaude, defaultCodex, noReading] },
     },
-    { host: 'coder.main', status: { ...status, accounts: [{ ...defaultClaude, name: 'work' }] } },
+    { host: 'cloud.main', status: { ...status, accounts: [{ ...defaultClaude, name: 'work' }] } },
   ],
 };
 const localProfiles = testProfiles(profileData, undefined, true);
@@ -429,7 +429,7 @@ assert.match(
     .detail.fields.find(({ label }) => label === 'Desktop sign-in').value,
   /CLI login/,
 );
-const remoteProfile = testProfiles(profileData, 'coder.main', true)[0];
+const remoteProfile = testProfiles(profileData, 'cloud.main', true)[0];
 assert.equal(remoteProfile.detail.title, 'work');
 assert.ok(!remoteProfile.detail.fields.some(({ label }) => label === 'Desktop sign-in'));
 const mixedDefault = accountItems(profileData, null, 'overview', new Map()).find(
