@@ -8,7 +8,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 
 const exec = promisify(execFile);
@@ -61,6 +61,11 @@ async function configure(accounts) {
   for (const a of accounts) {
     const email = a.tool + '-' + a.name + '@example.invalid';
     await mkdir(a.dir, { recursive: true });
+    // dojo shares one projects folder between Claude logins.
+    if (a.tool === 'claude' && a.name !== 'main' && !existsSync(join(a.dir, 'projects'))) {
+      await mkdir(join(home, '.claude', 'projects'), { recursive: true });
+      await symlink(join(home, '.claude', 'projects'), join(a.dir, 'projects'));
+    }
     await writeFile(join(a.dir, 'fixture-account.json'), JSON.stringify({ email }));
     // These accounts already answered Claude's Remote Control question.
     const settings = join(a.name === 'main' ? home : a.dir, '.claude.json');
@@ -406,6 +411,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/rc-consent.mjs', native]],
   [process.execPath, ['testing/manual-daemon.mjs', native]],
   [process.execPath, ['testing/rc-settings.mjs', native]],
+  [process.execPath, ['testing/rc-resume.mjs', native]],
   [process.execPath, ['testing/exec.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/plugins.mjs']],
@@ -413,6 +419,6 @@ for (const [program, args] of [
   [process.execPath, ['testing/tui-theme.mjs']],
   ['python3', ['testing/tui-pty.py', native]],
 ]) {
-  const result = await exec(program, args, { timeout: 120_000 });
+  const result = await exec(program, args, { timeout: 180_000 });
   if (result.stdout.trim()) console.log(result.stdout.trim());
 }

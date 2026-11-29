@@ -313,7 +313,96 @@ if (
       name: option('--name'),
     }),
   );
+  // Like Claude, keep one record per folder of the environment this server registered. A server
+  // that finds its own record with a dead pid reuses that environment, one that finds a live pid
+  // defers and never writes, and one that finds another login's record starts fresh.
+  const cwd = process.cwd();
+  let slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  if (slug.length > 200) {
+    let hash = 0;
+    for (let i = 0; i < cwd.length; i++) hash = ((hash << 5) - hash + cwd.charCodeAt(i)) | 0;
+    slug = slug.slice(0, 200) + '-' + Math.abs(hash).toString(36);
+  }
+  const pointer = join(dir, 'projects', slug, 'bridge-pointer.json');
+  const event = (text) =>
+    writeFileSync(join(home, 'fixture-rc-events.log'), `${Date.now()} ${email} ${text}\n`, {
+      flag: 'a',
+    });
+  const readPointer = () => {
+    try {
+      return JSON.parse(readFileSync(pointer, 'utf8'));
+    } catch {
+      return undefined;
+    }
+  };
+  const running = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let state = { owns: false, environmentId: 'env-' + randomUUID().slice(0, 8), sessions: [] };
+  const writePointer = () => {
+    mkdirSync(join(dir, 'projects', slug), { recursive: true });
+    writeFileSync(
+      pointer,
+      JSON.stringify({
+        sessionId: 'session-' + state.environmentId,
+        environmentId: state.environmentId,
+        source: 'standalone',
+        pid: process.pid,
+        dir: cwd,
+        machineId: 'machine-' + email,
+        accountUuid: 'uuid-' + email,
+        activeSessionIds: state.sessions,
+      }),
+    );
+  };
+  event('start ' + cwd);
+  setTimeout(() => {
+    if (existsSync(join(dir, 'fixture-rc-no-record'))) return event('no record');
+    const prior = readPointer();
+    if (prior && prior.pid !== process.pid && running(prior.pid))
+      return event('deferred to ' + prior.pid);
+    const reused = prior?.dir === cwd && prior.machineId === 'machine-' + email;
+    if (reused) {
+      state.environmentId = prior.environmentId;
+      state.sessions = prior.activeSessionIds ?? [];
+      event('reused ' + state.environmentId + ' ' + state.sessions.join(','));
+      // Claude writes a reused environment's record once more after taking its sessions back.
+      setTimeout(() => {
+        if (!state.owns) return;
+        writePointer();
+        event('wrote again ' + state.environmentId);
+      }, 900);
+    } else event('fresh ' + state.environmentId);
+    setTimeout(() => {
+      writePointer();
+      // Another server's hourly rewrite can land between this write and Claude's check of it.
+      const race = join(dir, 'fixture-rc-race');
+      if (existsSync(race)) {
+        writeFileSync(pointer, readFileSync(race));
+        rmSync(race);
+      }
+      if (readPointer()?.pid !== process.pid) {
+        event('lost the write race');
+        process.exit(1);
+      }
+      state.owns = true;
+      event('wrote ' + state.environmentId);
+    }, 150);
+  }, 100);
+  // Stands in for the hourly rewrite: record one more session.
+  process.on('SIGUSR2', () => {
+    if (!state.owns) return;
+    state.sessions = [...state.sessions, 'session-' + state.sessions.length];
+    writePointer();
+    event('rewrote ' + state.environmentId + ' ' + state.sessions.join(','));
+  });
   process.once('SIGTERM', () => {
+    event((state.owns ? 'kept ' : 'archived ') + state.environmentId);
     if (existsSync(join(dir, 'fixture-slow-exit'))) setTimeout(() => process.exit(0), 3200);
     else process.exit(0);
   });

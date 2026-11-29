@@ -54,6 +54,7 @@ const listSchema = z.object({
       message: z.string().optional(),
       settings: projectSettingsSchema.optional(),
       pending: z.literal(true).optional(),
+      warning: z.string().optional(),
     }),
   ),
 });
@@ -142,6 +143,7 @@ async function list(context: Context, account: string, host?: string) {
         pid: observed?.pid,
         message: observed?.message,
         pending: observed?.pending,
+        warning: observed?.warning,
       };
     }),
   });
@@ -305,6 +307,7 @@ export function registerRc(program: Command, context: Context) {
             safeDisplay(describeSettings(p.settings)),
             p.message && safeDisplay(onHost(p.message, o.host)),
             p.pending && pendingNotice,
+            p.warning && safeDisplay(p.warning),
           ]
             .filter(Boolean)
             .join(' · '),

@@ -58,6 +58,8 @@ export function dashboardProblems(
           project.folder + ' · ' + (project.message ?? 'The project server is unavailable.'),
           'bad',
         );
+      for (const project of a.rcProjects ?? [])
+        if (host.status?.daemon && project.warning) note('Remote Control project', project.warning);
       if (a.server.state === 'unavailable' && !failedProjects.some((project) => project.primary))
         note('App-server', a.server.message ?? 'The account server is unavailable.', 'bad');
       if (a.server.relay === 'unavailable') {

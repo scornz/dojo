@@ -29,6 +29,7 @@ const projectRows = z.array(
     message: z.string().optional(),
     settings: projectSettingsSchema.optional(),
     pending: z.literal(true).optional(),
+    warning: z.string().optional(),
   }),
 );
 

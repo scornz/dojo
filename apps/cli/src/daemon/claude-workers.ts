@@ -14,6 +14,14 @@ import {
 } from './claude-projects.ts';
 import { startClaude } from './providers.ts';
 import {
+  forgetResume,
+  keepRecord,
+  restoreRecord,
+  resumeWarning,
+  saveStoppedRecord,
+  type Server,
+} from './claude-resume.ts';
+import {
   daemonPaths,
   identitySchema,
   sameProcess,
@@ -127,6 +135,7 @@ async function stopFile(c: Context, file: string, a: Account) {
     await terminate(c, worker);
     if (await sameProcess(c, worker))
       throw new Error('A Claude Remote Control server did not stop.');
+    if (worker.projectFolder) await saveStoppedRecord(c, a, worker.projectFolder, worker.pid);
   }
   await rm(file, { force: true });
   await rm(logFile(file), { force: true });
@@ -219,6 +228,8 @@ export async function reconcileClaudeWorkers(
   hostFolder: string,
   start = true,
   check = () => c.signal.throwIfAborted(),
+  // Folders that other accounts also serve, and the servers running now.
+  sharing?: { folders: Set<string>; servers: () => Server[] },
 ): Promise<ProjectStatus[]> {
   const oldDefault = await realpath(hostFolder).catch(() => hostFolder);
   const targets = projectFolders(a, oldDefault);
@@ -339,29 +350,50 @@ export async function reconcileClaudeWorkers(
         const canonical = await realpath(target.folder);
         if (canonical !== target.folder)
           throw new Error('The configured directory now resolves to a different path.');
-        const launch: Launch = { at: Date.now(), failure: launches.get(file)?.failure };
-        launches.set(file, launch);
-        owned = {
-          ...(await startClaude(c, a, canonical, args, logFile(file), (code) => {
-            launch.code = code;
-          })),
-          projectArgs: args,
+        const shared = sharing?.folders.has(canonical) && sharing;
+        let offered: string | undefined;
+        const launchServer = async () => {
+          if (shared) offered = await restoreRecord(c, a, canonical, shared.servers());
+          const launch: Launch = { at: Date.now(), failure: launches.get(file)?.failure };
+          launches.set(file, launch);
+          const server = {
+            ...(await startClaude(c, a, canonical, args, logFile(file), (code) => {
+              launch.code = code;
+            })),
+            projectArgs: args,
+          };
+          try {
+            await writeJson(file, {
+              ...server,
+              projectFolder: canonical,
+              projectAccount: a.name,
+              projectDirectory: directory,
+            });
+          } catch (error) {
+            await terminate(c, server);
+            throw error;
+          }
+          return server;
         };
-        try {
-          await writeJson(file, {
-            ...owned,
-            projectFolder: canonical,
-            projectAccount: a.name,
-            projectDirectory: directory,
-          });
-        } catch (error) {
-          await terminate(c, owned);
-          throw error;
-        }
+        owned = await launchServer();
+        // Servers in a shared folder start one at a time, each once the last wrote its record.
+        // A record rewritten by another server just before this one read it gets one retry.
+        if (shared) {
+          const keep = (server: ProcessIdentity) =>
+            keepRecord(c, a, canonical, server, shared.servers(), check, offered);
+          if (!(await keep(owned))) {
+            await terminate(c, owned);
+            owned = await launchServer();
+            await keep(owned);
+          }
+        } else forgetResume(a, canonical);
       }
       // A server started before dojo recorded its options used the defaults.
       const started = owned.projectArgs ?? remoteControlArgs(a, { ...target, settings: undefined });
-      const pending = started.join('\0') !== args.join('\0') && { pending: true as const };
+      const notes = {
+        ...(started.join('\0') !== args.join('\0') && { pending: true as const }),
+        ...(sharing?.folders.has(target.folder) && { warning: resumeWarning(a, target.folder) }),
+      };
       // A server that failed stays reported as failing until its replacement settles.
       const launch = launches.get(file);
       if (launch?.failure && Date.now() - launch.at < settleMs)
@@ -370,11 +402,11 @@ export async function reconcileClaudeWorkers(
           state: 'unavailable',
           pid: owned.pid,
           message: launch.failure,
-          ...pending,
+          ...notes,
         });
       else {
         if (launch) delete launch.failure;
-        rows.push({ ...target, state: 'running', pid: owned.pid, ...pending });
+        rows.push({ ...target, state: 'running', pid: owned.pid, ...notes });
       }
     } catch (error) {
       check();

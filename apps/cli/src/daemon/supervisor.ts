@@ -1,5 +1,6 @@
 import { projectFolders, remoteControlApproval, type ProjectStatus } from './claude-projects.ts';
 import { reconcileClaudeWorkers, stopClaudeWorkers } from './claude-workers.ts';
+import { refreshRecords, sharedFolders, type Server } from './claude-resume.ts';
 import { productId } from '../core/product.ts';
 import { ClaudeUsageMonitor, type NativeUsageResult } from '../usage/native-claude.ts';
 import {
@@ -115,6 +116,7 @@ const key = (a: Account) => a.tool + '.' + a.name;
 export class Supervisor {
   private stopping = false;
   private lastHostFolder?: string;
+  private sharedFolders = new Set<string>();
   private readonly usage = new UsagePoller();
   private readonly nativeUsage = new ClaudeUsageMonitor();
   private readonly refresh = new ClaudeRefresh();
@@ -580,10 +582,17 @@ export class Supervisor {
         // Without consent Claude would stop at its first-run question, so start nothing.
         const rcConsent = await hasRemoteControlConsent(this.ctx, account);
         const rcProjects = (
-          await reconcileClaudeWorkers(this.lifecycle, account, hostFolder, rcConsent, () => {
-            this.ctx.signal.throwIfAborted();
-            if (this.stopping) throw new Error('The Dojo daemon is stopping.');
-          })
+          await reconcileClaudeWorkers(
+            this.lifecycle,
+            account,
+            hostFolder,
+            rcConsent,
+            () => {
+              this.ctx.signal.throwIfAborted();
+              if (this.stopping) throw new Error('The Dojo daemon is stopping.');
+            },
+            { folders: this.sharedFolders, servers: () => this.claudeServers() },
+          )
         ).map((p) =>
           p.state === 'stopped'
             ? { ...p, state: 'unavailable' as const, message: remoteControlApproval(account) }
@@ -699,12 +708,26 @@ export class Supervisor {
     return accounts;
   }
 
+  private claudeServers(): Server[] {
+    return [...this.rows.values()].flatMap((account) =>
+      account.tool === 'claude'
+        ? (account.rcProjects ?? []).flatMap(({ folder, pid }) =>
+            pid ? [{ account, folder, pid }] : [],
+          )
+        : [],
+    );
+  }
+
   reconcile(force = false, resume?: Account): Promise<void> {
     return this.enqueue(async () => {
       if (this.stopping) return;
       if (resume) this.paused.delete(key(resume));
       const config = await readConfig(this.ctx);
       this.lastHostFolder = config.hostFolder;
+      this.sharedFolders = sharedFolders(
+        config.accounts,
+        await realpath(config.hostFolder).catch(() => config.hostFolder),
+      );
       const ids = new Set(config.accounts.map(key));
       for (const account of await this.recordedAccounts())
         if (!ids.has(key(account))) await this.stop(account);
@@ -721,6 +744,9 @@ export class Supervisor {
         if (!resume || key(resume) === key(account))
           await this.step(account, config.hostFolder, force);
       }
+      await refreshRecords(this.ctx, this.claudeServers(), this.sharedFolders).catch(() =>
+        this.ctx.signal.throwIfAborted(),
+      );
       for (const account of this.rows.values())
         if (account.tool === 'claude' && account.auth === 'signed_in')
           void this.refreshClaudeUsage(account.name, false);
