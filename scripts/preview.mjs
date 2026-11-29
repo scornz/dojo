@@ -8,7 +8,6 @@ import {
   readSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -123,14 +122,9 @@ try {
     'install.sh',
   ];
   for (const file of files) copyFileSync(join(dist, file), join(folder, file));
-  const guide = readFileSync(join(root, 'scripts/preview-guide.md'), 'utf8')
-    .replaceAll('@COMMIT@', commit)
-    .replaceAll('@ARCHIVE@', archive)
-    .replaceAll('@DIRECTORY@', name);
-  writeFileSync(join(folder, 'README.md'), guide);
   copyFileSync(join(root, 'LICENSE'), join(folder, 'LICENSE'));
   const entries = [];
-  for (const file of [...files, 'README.md', 'LICENSE'])
+  for (const file of [...files, 'LICENSE'])
     entries.push((await sha256(join(folder, file))) + '  ' + file);
   writeFileSync(join(folder, 'SHA256SUMS'), entries.join('\n') + '\n');
   assertSource();
@@ -142,7 +136,10 @@ try {
   writeFileSync(sidecar, digest + '  ' + archive + '\n');
   renameSync(packed, join(dist, archive));
   renameSync(sidecar, join(dist, archive + '.sha256'));
-  console.log('Prepared ' + join(dist, archive) + '\nSHA-256 ' + digest + '\nSource ' + commit);
+  console.log(`Prepared ${join(dist, archive)}
+SHA-256 ${digest}
+Source ${commit}
+To install, unpack it, cd into ${name} and run: sh ./install.sh --from-dir "$PWD"`);
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }

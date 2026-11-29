@@ -6,72 +6,93 @@
 <p align="center">A terminal dashboard for Claude Code and Codex accounts across your machines.</p>
 
 <p align="center">
-  <a href="#get-started">Get started</a> ·
-  <a href="#use-dojo">Usage</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="LICENSE">MIT license</a>
+  <a href="https://github.com/scornz/dojo/actions/workflows/validate.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/validate.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="#install"><img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux-lightgrey"></a>
 </p>
 
-## Get started
+<p align="center">
+  <a href="#about">About</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#themes">Themes</a> ·
+  <a href="#license">License</a>
+</p>
 
-Dojo 0.1.0 runs on macOS and Linux, on arm64 and x64. Build a preview
-from a clean checkout with Node.js 22.5 or later and pnpm 10.32.1.
+## About
 
-```sh
-pnpm install --frozen-lockfile
-node scripts/preview.mjs
-```
+dojo puts your Claude Code and Codex accounts in one place. Keep several logins on each machine, see
+how much of each one's limits you've used, and pick up a Claude conversation on another account when
+one runs out. It works on your own computer and on machines you reach over SSH.
 
-The build prints the archive path and its SHA-256. Unpack it and follow the enclosed `README.md` to
-verify and install Dojo for your user. Install the official Claude Code or Codex CLI on each machine
-where you use that provider.
+## Features
 
-To install manually, copy the archive to the target Mac or Linux devbox and follow its verification
-steps. In the verified, extracted folder run `sh ./install.sh --from-dir "$PWD"`. On your controller,
-`dojo host add devbox --connect-only` then registers that running installation over SSH.
+- **Accounts.** Add more Claude or Codex logins to a machine. Your existing login is `main`.
+- **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
+- **Sessions.** List your conversations, and continue a Claude conversation on another account.
+- **Hosts.** Add machines over SSH. dojo installs itself there if needed.
+- **Remote Control.** Choose which project folders each Claude account serves.
+- **Open.** Open a terminal signed in to one account, or the Claude or Codex desktop app on a Mac.
 
-To install from the controller instead, run `dojo host add devbox --install --from-dir "$PWD"`
-from its extracted bundle. Use your actual SSH alias in place of `devbox`.
+## Install
 
-## Use Dojo
-
-Run `dojo` in a terminal. **Overview** lists each verified provider login once and shows the hosts
-where it is signed in. Select a login to see a dated quota reading and its source. **Sessions**
-lists conversations, and **Hosts** lists each machine’s configured profiles, including profiles that
-need sign-in. On each machine, `main` is the provider’s existing default profile. Add a named
-profile there for another login.
-When Codex shows **Usage by profile**, open a host profile for its limits and credits. Matching
-workspace names alone do not establish a shared quota.
+dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64). Install it with one of:
 
 ```sh
-dojo add claude work
-dojo add codex personal
-dojo session list
+brew install scornz/tap/dojo
+npm install -g @scornz/dojo
+curl -fsSL https://github.com/scornz/dojo/releases/latest/download/install.sh | sh
 ```
 
-Continue a Claude conversation under another account on the same machine, or open a terminal for
-one account. Codex history stays with the account that owns it.
+Each machine also needs the Claude Code or Codex CLI for the accounts you add there.
 
-One Claude login can serve several existing project folders through Remote Control. Use the
-host-specific **Manage profile → Remote Control projects** action or `dojo rc list --account work`.
-From Overview, pick the login and then its profile on the intended host. From Hosts, pick the
-machine and manage the same profile. On a registered host, run
-`dojo rc add --account work --host devbox -- '~/projects/web'` and confirm the resolved path. The
-quotes let the host expand its own home directory. The
-[Mac and devbox walkthrough](scripts/preview-guide.md) covers setup, recovery and controller
-pairing.
+dojo keeps itself up to date. To stop that, turn off **Settings → Automatic updates**, or set
+`automatic = false` under `[updates]` in `~/.dojo/config.toml`. Run `dojo update` to update by hand.
 
-Under **Hosts → Add host**, choose an SSH alias or type one. Dojo checks that machine. Connect to
-an existing daemon, start a stopped one, or install Dojo there using your saved preview folder.
+## Usage
+
+Run `dojo` to open the dashboard. The first time, a short guide walks you through setup. You can
+replay it from **Settings → Get started**.
 
 ```sh
-dojo host add devbox --connect-only
-dojo status --all
+dojo add claude work                        # add a Claude login named work
+dojo add codex personal                     # add a Codex login named personal
+dojo status --all                           # usage on every machine
+dojo session list                           # list conversations
+dojo session continue <id> --account work   # continue a Claude conversation as work
+dojo open work terminal                     # open a shell signed in as work
+dojo host add devbox                        # add a machine by its SSH alias
+dojo rc add ~/code/web --account work       # serve a folder through Remote Control
 ```
 
-**Settings → Automatic updates** controls the current machine. Preview installs default to off.
-Automatic checks use the independent Dojo release repository’s stable releases. A published
-prerelease can be selected explicitly with `dojo update --version <version>`. Installing an update
-can restart the daemon. Local preview bundles work without a GitHub release.
+Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
+rest.
+
+## Themes
+
+Press `s` to open Settings, where you can pick a theme or turn on reduced motion. To add your own
+theme, add a table to `~/.dojo/config.toml`, then pick it in Settings:
+
+```toml
+[tui.themes.blue-hour]
+base = "dark"
+canvas = "#11182B"
+accent = "#B6CAFF"
+```
+
+`base` is `dark`, `light`, `high-contrast` or `monokai-pro:ce`, and any color you leave out comes
+from it. Theme names use lowercase letters, digits and hyphens. The colors are `canvas`, `chrome`,
+`surface`, `panel`, `lifted`, `selected`, `inset`, `border`, `text`, `muted`, `subtle`, `accent`,
+`good`, `warn`, `bad`, `claude` and `codex`.
+
+The default theme uses colors from
+[Monokai Pro (CE) for Zed](https://github.com/monokai-pro/zed/blob/master/themes/monokai-pro-ce.json)
+by Erik Brüggemann, under the
+[MIT license](https://github.com/monokai-pro/zed/blob/master/LICENSE.md).
+
+## License
+
+dojo is under the [MIT license](LICENSE). Issues and pull requests are welcome.
 
 [Made by scornz](https://x.com/mikescornz)
