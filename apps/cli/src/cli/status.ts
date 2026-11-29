@@ -2,7 +2,12 @@ import type { Command } from 'commander';
 import type { Context } from '../core/context.ts';
 import { daemonStatus } from '../daemon/control.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
-import { diagnosticText, relayDiagnostic, sessionDiagnostic } from '../daemon/diagnostics.ts';
+import {
+  diagnosticText,
+  onHost,
+  relayDiagnostic,
+  sessionDiagnostic,
+} from '../daemon/diagnostics.ts';
 import {
   billingDetails,
   formatPercent,
@@ -38,12 +43,17 @@ function formatSessions(counts: DaemonStatus['accounts'][number]['sessions']): s
   return counts ? counts.live + ' live · ' + counts.waiting + ' waiting' : '—';
 }
 
-function appendDiagnostics(lines: string[], scope: string, account: AccountStatus): void {
+function appendDiagnostics(
+  lines: string[],
+  scope: string,
+  account: AccountStatus,
+  host?: string,
+): void {
   const relay = relayDiagnostic(account.server);
   const server = diagnosticText(account.server.message);
   const sessions = sessionDiagnostic(account);
   if (relay) lines.push('  ' + scope + ' · Relay · ' + relay);
-  else if (server) lines.push('  ' + scope + ' · ' + server);
+  else if (server) lines.push('  ' + scope + ' · ' + onHost(server, host));
   if (sessions) lines.push('  ' + scope + ' · Sessions · ' + sessions);
 }
 
@@ -167,7 +177,12 @@ function formatAllStatus(status: CombinedStatus): string[] {
         index === 0 ? 'Run dojo usage refresh claude ' + account.name + '.' : undefined,
       );
       if (hint) lines.push('  ' + host.host + ' · ' + account.name + ' · ' + hint);
-      appendDiagnostics(lines, host.host + ' · ' + account.name, account);
+      appendDiagnostics(
+        lines,
+        host.host + ' · ' + account.name,
+        account,
+        index === 0 ? undefined : host.host,
+      );
     }
   }
   if (!status.accounts.length) lines.push('No accounts on the available machines.');

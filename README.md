@@ -32,7 +32,7 @@ works on your own computer and on machines you reach over SSH.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
 - **Hosts.** Add machines over SSH. dojo installs itself there if needed.
-- **Remote Control.** Choose which project folders each Claude account serves.
+- **Remote Control.** Turn it on for each Claude account and choose which project folders it serves.
 - **Open.** Open a terminal signed in to one account, or the Claude or Codex desktop app on a Mac.
 
 ## Install
@@ -63,6 +63,7 @@ dojo session list                           # list conversations
 dojo session continue <id> --account work   # continue a Claude conversation as work
 dojo open work terminal                     # open a shell signed in as work
 dojo host add devbox                        # add a machine by its SSH alias
+dojo rc enable --account work               # turn on Remote Control for work
 dojo rc add ~/code/web --account work       # serve a folder through Remote Control
 ```
 

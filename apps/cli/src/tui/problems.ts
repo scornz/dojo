@@ -1,4 +1,9 @@
-import { diagnosticText, relayDiagnostic, sessionDiagnostic } from '../daemon/diagnostics.ts';
+import {
+  diagnosticText,
+  onHost,
+  relayDiagnostic,
+  sessionDiagnostic,
+} from '../daemon/diagnostics.ts';
 import { placements, type Machine, type Placement, type SessionLoad } from './presentation.ts';
 
 export type Problem = {
@@ -24,7 +29,7 @@ export function dashboardProblems(
       problem.entry?.account?.name,
       text,
     ]);
-    result.set(key, { ...problem, message: text });
+    result.set(key, { ...problem, message: onHost(text, problem.host?.alias) });
   };
   if (action) add(action);
   for (const host of hosts) {

@@ -35,6 +35,7 @@ const success: Record<DashboardAction['kind'], string> = {
   'set-rc-primary': 'Primary Remote Control project updated.',
   'add-rc-project': 'Remote Control project added.',
   'remove-rc-project': 'Remote Control project removed.',
+  'enable-rc': 'Remote Control enabled.',
   'refresh-claude-usage': 'Claude usage check requested.',
   resume: 'Session resumed.',
   continue: 'Session continued.',
@@ -412,6 +413,7 @@ export async function runTui(context: Context): Promise<void> {
           update(all);
           await settingsRead;
           if (valid() && settingsReady) ui.welcomeIfNew();
+          if (valid()) ui.offerRemoteControl();
           if (force || ui.page === 'sessions') loadSessions(true, began);
         } catch (error) {
           if (valid())

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, rename, rm, stat, truncate } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Account } from '../accounts/config.ts';
 import type { Context } from '../core/context.ts';
 import { writeJson } from '../core/files.ts';
-import { projectFolders, type ProjectStatus } from './claude-projects.ts';
+import { projectFolders, remoteControlApproval, type ProjectStatus } from './claude-projects.ts';
 import { startClaude } from './providers.ts';
 import {
   daemonPaths,
@@ -21,6 +22,28 @@ const primaryFile = (c: Context, a: Account) =>
   join(daemonPaths(c).children, 'claude.' + a.name + '.json');
 function extraFile(c: Context, a: Account, folder: string) {
   return join(daemonPaths(c).children, 'claude.' + a.name + '.' + digest(folder) + '.json');
+}
+// Each server's output goes to a log beside its record, so a failed start can say why.
+const logFile = (record: string) => record.replace(/\.json$/, '.log');
+async function move(from: string, to: string) {
+  await rename(from, to);
+  await rename(logFile(from), logFile(to)).catch(() => {});
+}
+// Servers this daemon started, by record: when, how the last one exited, and why it failed.
+type Launch = { at: number; code?: number; failure?: string };
+const launches = new Map<string, Launch>();
+const settleMs = 30_000;
+async function exitReason(record: string, a: Account): Promise<string> {
+  const output = await readFile(logFile(record), 'utf8').catch(() => '');
+  const tail = stripVTControlCharacters(output.slice(-4096));
+  // Claude asks this on a server's first start, and no one can answer a background server.
+  if (tail.includes('Enable Remote Control?')) return remoteControlApproval(a.name);
+  const last = tail
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1);
+  return last ? 'Remote Control stopped: ' + last.slice(0, 200) : 'Remote Control stopped.';
 }
 export async function claudeWorkerFiles(c: Context, a: Account) {
   const root = daemonPaths(c).children,
@@ -101,6 +124,7 @@ async function stopFile(c: Context, file: string, a: Account) {
       throw new Error('A Claude Remote Control server did not stop.');
   }
   await rm(file, { force: true });
+  await rm(logFile(file), { force: true });
 }
 export async function stopClaudeWorkers(c: Context, a: Account) {
   let failed = false;
@@ -199,6 +223,7 @@ export async function reconcileClaudeWorkers(
   );
   const current = new Map<string, { file: string; worker: ProcessIdentity }>();
   const blocked = new Set<string>();
+  const failed = new Set<string>();
   for (const file of await claudeWorkerFiles(c, a)) {
     let worker;
     try {
@@ -209,6 +234,13 @@ export async function reconcileClaudeWorkers(
       continue;
     }
     if (!worker) {
+      // An error exit, not a signal, means the server failed. Wait before starting it again.
+      const launch = launches.get(file);
+      if (launch?.code && launch.code < 128) {
+        launch.failure = await exitReason(file, a);
+        delete launch.code;
+        failed.add(file);
+      }
       await rm(file, { force: true });
       continue;
     }
@@ -244,7 +276,7 @@ export async function reconcileClaudeWorkers(
     if (entry.file === primary && wanted.get(folder) !== primary) {
       const file = wanted.get(folder)!;
       if (blocked.has(file)) continue;
-      await rename(entry.file, file);
+      await move(entry.file, file);
       entry.file = file;
     }
   }
@@ -279,7 +311,9 @@ export async function reconcileClaudeWorkers(
       }
       if (owned) {
         const previous = current.get(target.folder)!.file;
-        if (previous !== file) await rename(previous, file);
+        if (previous !== file) await move(previous, file);
+        const log = await stat(logFile(file)).catch(() => undefined);
+        if (log && log.size > 1024 * 1024) await truncate(logFile(file), 0);
         if (owned.projectFolder === undefined || !owned.projectDirectory || !owned.projectAccount)
           await writeJson(file, {
             ...owned,
@@ -292,6 +326,10 @@ export async function reconcileClaudeWorkers(
           rows.push({ ...target, state: 'stopped' });
           continue;
         }
+        if (failed.has(file)) {
+          rows.push({ ...target, state: 'unavailable', message: launches.get(file)?.failure });
+          continue;
+        }
         const canonical = await realpath(target.folder);
         if (canonical !== target.folder)
           throw new Error('The configured directory now resolves to a different path.');
@@ -302,7 +340,11 @@ export async function reconcileClaudeWorkers(
         const prefix = target.primary
           ? a.name
           : a.name + '-' + suffix + '-' + digest(canonical).slice(0, 8);
-        owned = await startClaude(c, a, canonical, prefix);
+        const launch: Launch = { at: Date.now(), failure: launches.get(file)?.failure };
+        launches.set(file, launch);
+        owned = await startClaude(c, a, canonical, prefix, logFile(file), (code) => {
+          launch.code = code;
+        });
         try {
           await writeJson(file, {
             ...owned,
@@ -315,7 +357,14 @@ export async function reconcileClaudeWorkers(
           throw error;
         }
       }
-      rows.push({ ...target, state: 'running', pid: owned.pid });
+      // A server that failed stays reported as failing until its replacement settles.
+      const launch = launches.get(file);
+      if (launch?.failure && Date.now() - launch.at < settleMs)
+        rows.push({ ...target, state: 'unavailable', pid: owned.pid, message: launch.failure });
+      else {
+        if (launch) delete launch.failure;
+        rows.push({ ...target, state: 'running', pid: owned.pid });
+      }
     } catch (error) {
       check();
       const text = error instanceof Error ? error.message : '';
@@ -327,7 +376,9 @@ export async function reconcileClaudeWorkers(
           ? 'The project directory or Claude CLI is missing.'
           : text.includes('trust')
             ? 'Approve this exact project folder before starting Remote Control.'
-            : 'Could not verify or start this project server.',
+            : text.includes('exited during startup')
+              ? await exitReason(file, a)
+              : 'Could not verify or start this project server.',
       });
     }
   }
