@@ -9,7 +9,7 @@ import {
   usageSourceLabel,
 } from '../usage/display.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
-import { accountObservation, type CombinedStatus } from '../hosts/status.ts';
+import { accountObservation, type CombinedStatus, type HostState } from '../hosts/status.ts';
 import type { SessionReport } from '../sessions/controller.ts';
 import type { UsageReading } from '../usage/reading.ts';
 import type { Detail, Metric, Page, ScreenRow, Tone } from './screen.ts';
@@ -19,6 +19,7 @@ export interface Machine {
   alias?: string;
   label: string;
   status?: DaemonStatus;
+  state?: HostState;
   error?: string;
 }
 export interface Placement {
@@ -78,12 +79,13 @@ export const tone = (s: string): Tone =>
           'waiting',
           'blocked',
           'connecting',
+          'sign_in_needed',
           'starting',
           'relay connecting',
           'relay unavailable',
         ].includes(s)
       ? 'warn'
-      : ['signed_out', 'identity_mismatch', 'unavailable', 'offline'].includes(s)
+      : ['signed_out', 'identity_mismatch', 'unavailable', 'unreachable', 'offline'].includes(s)
         ? 'bad'
         : 'muted';
 function accountState(account: AccountStatus): string {
@@ -226,7 +228,7 @@ export function machines(data?: CombinedStatus): Machine[] {
     data?.hosts.map((h, i) => ({
       alias: i ? h.host : undefined,
       label: i ? h.host : h.host + ' · local',
-      ...('status' in h ? { status: h.status } : { error: h.error }),
+      ...('status' in h ? { status: h.status } : { state: h.state, error: h.error }),
     })) ?? []
   );
 }
@@ -407,14 +409,16 @@ export function accountItems(
     hosts = allHosts.filter((h) => scope === null || h.alias === scope);
   if (page === 'hosts')
     return allHosts.map((host) => {
-      const state = host.error ? 'offline' : host.status?.daemon ? 'running' : 'stopped';
+      const state = host.state ?? (host.status?.daemon ? 'running' : 'stopped');
       const count = host.status?.accounts.length ?? 0;
       return {
         row: {
           id: id('host', host.alias ?? null),
           title: host.label,
-          subtitle: host.error ?? count + (count === 1 ? ' profile' : ' profiles'),
-          badge: state,
+          subtitle: host.status
+            ? count + (count === 1 ? ' profile' : ' profiles')
+            : (host.error ?? 'SSH host'),
+          badge: words(state),
           tone: tone(state),
         },
         entity: { kind: 'host', host },
@@ -422,7 +426,9 @@ export function accountItems(
           title: host.label,
           subtitle: host.alias ? 'SSH host' : 'This machine',
           fields: [
-            { label: 'Daemon', value: state, tone: tone(state) },
+            host.state
+              ? { label: 'SSH', value: host.error ?? 'Connecting', tone: tone(state) }
+              : { label: 'Daemon', value: state, tone: tone(state) },
             ...(host.status?.daemon
               ? [{ label: 'Version', value: host.status.daemon.version }]
               : []),
@@ -430,7 +436,9 @@ export function accountItems(
         },
       };
     });
-  if (page === 'overview')
+  if (page === 'overview') {
+    const connecting = allHosts.filter((host) => host.state === 'connecting').length;
+    const pending = connecting ? ' · ' + connecting + ' connecting' : '';
     return [...identityGroups(placements(allHosts))]
       .sort(([left], [right]) => left.localeCompare(right))
       .filter(([, entries]) => scope === null || entries.some((p) => p.host.alias === scope))
@@ -446,8 +454,8 @@ export function accountItems(
             id: key,
             title: email,
             tool,
-            subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts'),
-            compactSubtitle: count + (count === 1 ? ' host' : ' hosts'),
+            subtitle: 'Signed in on ' + count + (count === 1 ? ' host' : ' hosts') + pending,
+            compactSubtitle: count + (count === 1 ? ' host' : ' hosts') + pending,
             ...(warning
               ? { badge: 'attention', tone: 'warn' as const }
               : byProfile
@@ -459,6 +467,7 @@ export function accountItems(
           detail: { title: email, subtitle: provider + ' account', fields },
         };
       });
+  }
   const entries = hosts
     .flatMap((host) => {
       const r = sessions.get(host.alias)?.report;
@@ -562,8 +571,13 @@ export function metrics(data: CombinedStatus, scope: Scope): Metric[] {
     const n = elements.reduce((v, c) => v + (c?.[key] ?? 0), 0);
     return missing ? (n ? n + '+' : '—') : String(n);
   };
+  const connecting = hosts.some((h) => h.state === 'connecting');
   return [
-    { id: 'summary:accounts', label: 'Accounts', value: String(accounts.size) },
+    {
+      id: 'summary:accounts',
+      label: 'Accounts',
+      value: connecting ? (accounts.size ? accounts.size + '+' : '—') : String(accounts.size),
+    },
     { id: 'summary:live', label: 'Live sessions', value: sum('live'), tone: 'good' },
     { id: 'summary:waiting', label: 'Waiting', value: sum('waiting'), tone: 'warn' },
     { id: 'summary:hosts', label: 'Hosts', value: String(hosts.length) },

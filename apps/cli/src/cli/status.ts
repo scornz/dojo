@@ -109,7 +109,7 @@ function formatAllStatus(status: CombinedStatus): string[] {
   const lines = status.hosts.map((host) =>
     'status' in host
       ? `${host.host} · daemon ${host.status.daemon ? 'running' : 'stopped'}`
-      : `${host.host} · ${host.error}`,
+      : `${host.host} · ${host.error ?? host.state}`,
   );
   for (const tool of ['claude', 'codex']) {
     const accounts = status.accounts.filter((account) => account.tool === tool);

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { defaultThemes, type ThemeSettings } from './theme.ts';
 import type { CombinedStatus } from '../hosts/status.ts';
 import { accountNameSchema, type Tool } from '../accounts/config.ts';
-import { hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
+import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import type { DashboardAction } from './actions.ts';
 import {
   accountItems,
@@ -243,7 +243,7 @@ export class DashboardController {
     if (this.page !== 'sessions') return [];
     return this.hosts().filter(
       (h) =>
-        !h.error &&
+        h.status &&
         (this.scope === null || h.alias === this.scope) &&
         (!this.filter || this.filter.host === h.alias),
     );
@@ -572,6 +572,7 @@ export class DashboardController {
       'host' in action &&
       action.host &&
       action.kind !== 'add-host' &&
+      action.kind !== 'connect-host' &&
       !this.hosts().some((h) => h.alias === action.host)
     )
       throw new Error('This host changed. Refresh and select it again.');
@@ -799,7 +800,7 @@ export class DashboardController {
   }
   private addAccount(host?: string, initialName = '', fixedHost = false) {
     const targets = this.hosts()
-      .filter((h) => !h.error)
+      .filter((h) => h.status)
       .map((h) => ({ value: scopeValue(h.alias), label: h.label }));
     if (!targets.length) targets.push({ value: scopeValue(), label: 'This machine' });
     const destination = choice('host', 'Host', targets, scopeValue(host)),
@@ -830,7 +831,11 @@ export class DashboardController {
       },
     });
   }
-  private addHost(existing?: Extract<DashboardAction, { kind: 'add-host' }>, error?: string) {
+  private addHost(
+    existing?: Extract<DashboardAction, { kind: 'add-host' }>,
+    error?: string,
+    connected = false,
+  ) {
     const alias = text('alias', 'SSH host alias', 'e.g. devbox');
     alias.value = existing?.host ?? '';
     alias.cursor = alias.value.length;
@@ -868,8 +873,15 @@ export class DashboardController {
         },
       };
     this.openSheet(form);
+    if (connected && existing) this.checkHost(existing.host, form, undefined, false, true);
   }
-  private checkHost(host: string, form: Sheet, previousFolder?: string, replace = false) {
+  private checkHost(
+    host: string,
+    form: Sheet,
+    previousFolder?: string,
+    replace = false,
+    connected = false,
+  ) {
     if (!this.hooks.inspectHost || this.hostInspection) return;
     const request = new AbortController();
     this.hostInspection = request;
@@ -884,7 +896,11 @@ export class DashboardController {
             this.confirmHost(host, result, form, previousFolder, replace);
         },
         (error) => {
-          if (!request.signal.aborted)
+          if (request.signal.aborted) return;
+          // SSH needs to ask for a password, so open the connection in the terminal once.
+          if (!connected && error instanceof HostError && error.state === 'sign_in_needed')
+            this.run({ kind: 'connect-host', host });
+          else
             form.error = error instanceof Error ? error.message : 'Could not check this SSH host.';
         },
       )
@@ -1002,9 +1018,11 @@ export class DashboardController {
           )
         : undefined;
     if (action.kind === 'add-host') this.addHost(action, message);
+    else if (action.kind === 'connect-host' && !host)
+      this.addHost({ kind: 'add-host', host: action.host }, message);
     this.problem = {
       source:
-        action.kind === 'add-host'
+        action.kind === 'add-host' || action.kind === 'connect-host'
           ? 'SSH · ' + action.host
           : action.kind === 'login' || action.kind === 'add-account'
             ? 'Sign-in'
@@ -1033,6 +1051,8 @@ export class DashboardController {
       return;
     }
     if (action.kind === 'add-host') this.visit({ kind: 'host', host: action.host });
+    if (action.kind === 'connect-host' && !this.hosts().some((h) => h.alias === action.host))
+      this.addHost({ kind: 'add-host', host: action.host }, undefined, true);
   }
   private viewProjects(p: Placement) {
     const target = this.checkPlacement(p);
@@ -1317,7 +1337,11 @@ export class DashboardController {
     if (e.kind === 'host') {
       const h = e.host,
         out: Control[] = [];
-      if (!h.error) out.push(btn('add', 'Add profile', () => this.addAccount(h.alias, '', true)));
+      if (h.status) out.push(btn('add', 'Add profile', () => this.addAccount(h.alias, '', true)));
+      if (h.alias && (h.state === 'sign_in_needed' || h.state === 'unreachable'))
+        out.push(
+          btn('connect', 'Reconnect', () => this.run({ kind: 'connect-host', host: h.alias! })),
+        );
       if (h.alias)
         out.push(
           btn(
@@ -1854,7 +1878,7 @@ export class DashboardController {
     const scope = this.hosts().find((host) => host.alias === this.scope);
     const daemon = (host?: Machine) =>
       host?.error
-        ? 'Unreachable'
+        ? host.error
         : host?.status?.daemon
           ? 'Running · ' + host.status.daemon.version
           : host?.status
@@ -1956,8 +1980,8 @@ export class DashboardController {
       });
     const item = nestedItem ?? items.find((e) => e.row.id === this.selected);
     const actions: Control[] = [];
-    const unavailableScope =
-      this.scope != null && this.hosts().find((h) => h.alias === this.scope)?.error;
+    const scoped = this.scope != null && this.hosts().find((h) => h.alias === this.scope);
+    const unavailableScope = scoped && !scoped.status;
     if (!nested && !unavailableScope && this.page === 'overview')
       actions.push(
         this.button(
@@ -2038,7 +2062,7 @@ export class DashboardController {
       : lostFilter
         ? 'This profile is no longer available on the selected host.'
         : unavailableScope && this.page !== 'hosts'
-          ? 'Status unavailable for ' + this.scope + '. Refresh or choose another host.'
+          ? (scoped.error ?? 'Connecting to ' + this.scope + '…')
           : this.page === 'sessions'
             ? waiting
               ? 'Reading sessions…'

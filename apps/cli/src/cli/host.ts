@@ -1,6 +1,6 @@
 import { Option, type Command } from 'commander';
 import type { Context } from '../core/context.ts';
-import { addHost, removeHost, sshAlias } from '../hosts/remote.ts';
+import { addHost, connectHost, removeHost, sshAlias } from '../hosts/remote.ts';
 
 export function hostOption(): Option {
   return new Option('--host <ssh-host>', 'Run on this SSH host').argParser(sshAlias);
@@ -51,6 +51,13 @@ export function registerHost(program: Command, context: Context): void {
         context.stdout(context.json ? JSON.stringify({ host: name }) : `Added ${name}.`);
       },
     );
+  host
+    .command('connect <ssh-host>')
+    .description('Open the SSH connection dojo reuses, asking for a password if needed')
+    .action(async (name: string) => {
+      await connectHost(context, name);
+      context.stdout(context.json ? JSON.stringify({ host: name }) : `Connected to ${name}.`);
+    });
   host
     .command('remove <ssh-host>')
     .description('Forget an SSH host')
