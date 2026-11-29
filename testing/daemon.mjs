@@ -8,7 +8,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 
 const exec = promisify(execFile);
@@ -59,6 +59,11 @@ async function configure(accounts) {
   for (const a of accounts) {
     const email = a.tool + '-' + a.name + '@example.invalid';
     await mkdir(a.dir, { recursive: true });
+    // dojo shares one projects folder between Claude logins.
+    if (a.tool === 'claude' && a.name !== 'main' && !existsSync(join(a.dir, 'projects'))) {
+      await mkdir(join(home, '.claude', 'projects'), { recursive: true });
+      await symlink(join(home, '.claude', 'projects'), join(a.dir, 'projects'));
+    }
     await writeFile(join(a.dir, 'fixture-account.json'), JSON.stringify({ email }));
     // These accounts already answered Claude's Remote Control question.
     const settings = join(a.name === 'main' ? home : a.dir, '.claude.json');
