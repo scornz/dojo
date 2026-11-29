@@ -131,6 +131,11 @@ export async function verifyEmailAccounts({ home, config, run, native, env }) {
   assert.match(
     result.out,
     /You signed in as other@example\.invalid, not new@example\.invalid\. new@example\.invalid is unchanged\. To add other@example\.invalid, run dojo add claude\./,
+    result.out +
+      (await readFile(join(home, 'fixture-keychain.log'), 'utf8').catch(
+        () => 'no Keychain calls',
+      )) +
+      (await saved()),
   );
   assert.equal(await serving('account-2'), 'new@example.invalid');
   assert.equal(await saved(), before);
