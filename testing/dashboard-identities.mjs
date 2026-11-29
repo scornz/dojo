@@ -93,7 +93,7 @@ const data = {
     machine('peer-one', [claudeB, codexB, { ...claudeA, name: 'changing', changePending: true }]),
     machine('peer-two', [claudeC, account('codex', 'unconfirmed', mail, codexB.usage, 'unknown')]),
     machine('stopped', [claudeA], false),
-    { host: 'offline', error: 'Unavailable' },
+    { host: 'offline', state: 'unavailable', error: 'Dojo did not answer.' },
   ],
 };
 const overview = (input) => accountItems(input, null, 'overview', new Map());
@@ -184,7 +184,7 @@ const unavailableOnly = {
   hosts: [
     machine('laptop', [{ ...claudeA, auth: 'signed_out' }]),
     machine('peer-one', [claudeB], false),
-    { host: 'peer-two', error: 'Unavailable' },
+    { host: 'peer-two', state: 'unavailable', error: 'Dojo did not answer.' },
   ],
 };
 assert.equal(overview(unavailableOnly).length, 0);
@@ -192,6 +192,35 @@ assert.equal(accountItems(unavailableOnly, null, 'hosts', new Map()).length, 3);
 assert.equal(placements(machines(unavailableOnly)).length, 2);
 console.log(
   'PASS dashboard groups verified provider identities across host aliases and keeps unsigned profiles scoped',
+);
+
+const reading = {
+  ...data,
+  hosts: [
+    ...data.hosts,
+    { host: 'later', state: 'connecting' },
+    {
+      host: 'locked',
+      state: 'sign_in_needed',
+      error: 'Sign-in needed. Run dojo host connect locked.',
+    },
+  ],
+};
+assert.equal(overview(reading)[0].row.subtitle, 'Signed in on 3 hosts · 1 connecting');
+assert.equal(metrics(reading, null).find((m) => m.id === 'summary:accounts').value, '2+');
+const roster = new Map(
+  accountItems(reading, null, 'hosts', new Map()).map((item) => [item.row.title, item.row]),
+);
+assert.deepEqual(
+  ['later', 'locked', 'offline'].map((host) => [roster.get(host).badge, roster.get(host).subtitle]),
+  [
+    ['connecting', 'SSH host'],
+    ['sign in needed', 'Sign-in needed. Run dojo host connect locked.'],
+    ['unavailable', 'Dojo did not answer.'],
+  ],
+);
+console.log(
+  'PASS dashboard marks hosts still connecting and keeps account counts open until every host answers',
 );
 
 const notInstalled = 'Codex is not installed for this Mac user. Install it, then refresh.';
@@ -254,3 +283,15 @@ try {
 console.log(
   'PASS overview accounts open the local desktop app on macOS, show why it is unavailable, and keep the profile button',
 );
+
+const hosts = dashboard();
+hosts.data = { ...reading, hosts: [reading.hosts[0], ...reading.hosts.slice(-2)] };
+hosts.page = 'hosts';
+hosts.model();
+hosts.input({ text: 'j' });
+assert.deepEqual(labels(hosts), ['Forget host']);
+hosts.input({ text: 'j' });
+assert.deepEqual(labels(hosts), ['Reconnect', 'Forget host']);
+press(hosts, 'detail:connect');
+assert.deepEqual(executed.at(-1), { kind: 'connect-host', host: 'locked' });
+console.log('PASS a host that needs sign-in offers Reconnect, which opens SSH in the terminal');
