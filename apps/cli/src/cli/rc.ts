@@ -240,7 +240,7 @@ const savedText = (saved: z.infer<typeof savedSchema>) =>
 function settingOptions(command: Command) {
   return command
     .addOption(new Option('--spawn <mode>', 'Where new sessions run').choices(spawnModes))
-    .option('--name <name>', 'Name for the server’s sessions')
+    .option('--name <name>', 'Name for the server’s sessions (default: the hostname)')
     .option('--capacity <n>', 'Most sessions at once (not with --spawn session)');
 }
 const accountOption = () => new Option('--account <email>', 'Claude account').default('main');

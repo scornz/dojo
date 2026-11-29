@@ -112,8 +112,8 @@ try {
     ),
   );
   assert.equal(launched.cwd, extra);
-  assert.match(launched.prefix, /main-.*[a-f0-9]{8}$/);
-  assert.equal(launched.name, launched.prefix);
+  assert.equal(launched.prefix, null);
+  assert.equal(launched.name, null);
   const children = join(config, 'daemon/children');
   const extraFile = (await readdir(children)).find((n) =>
     /^claude\.main\.[a-f0-9]{64}\.json$/.test(n),
@@ -266,7 +266,7 @@ try {
   await run('daemon', 'stop');
   await until(() => !alive(workPid));
   console.log(
-    'PASS compiled per-account Claude project consent, isolated cwd/profile/name, idempotence, selected handoff/removal, crash adoption, RC close protection and scoped stop.',
+    'PASS compiled per-account Claude project consent, isolated cwd and profile, idempotence, selected handoff/removal, crash adoption, RC close protection and scoped stop.',
   );
 } finally {
   try {

@@ -309,7 +309,7 @@ export async function reconcileClaudeWorkers(
       continue;
     }
     let owned = current.get(target.folder)?.worker;
-    const args = remoteControlArgs(a, target);
+    const args = remoteControlArgs(target.settings);
     try {
       let directory;
       try {
@@ -389,7 +389,7 @@ export async function reconcileClaudeWorkers(
         } else forgetResume(a, canonical);
       }
       // A server started before dojo recorded its options used the defaults.
-      const started = owned.projectArgs ?? remoteControlArgs(a, { ...target, settings: undefined });
+      const started = owned.projectArgs ?? remoteControlArgs();
       const notes = {
         ...(started.join('\0') !== args.join('\0') && { pending: true as const }),
         ...(sharing?.folders.has(target.folder) && { warning: resumeWarning(a, target.folder) }),

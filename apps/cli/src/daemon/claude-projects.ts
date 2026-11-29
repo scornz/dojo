@@ -1,7 +1,7 @@
 import { checkProfileRoot } from '../accounts/layout.ts';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { basename, join, parse, resolve } from 'node:path';
+import { join, parse, resolve } from 'node:path';
 import {
   accountNameSchema,
   editConfig,
@@ -82,35 +82,14 @@ export function projectFolders(account: Account, hostFolder: string): ProjectFol
     return { folder, primary: folder === primary, ...(settings && { settings }) };
   });
 }
-// Sessions are named after the account unless the project sets a name: main for the default
-// account, otherwise the account's name, or its email's local part when dojo named the account.
-export function defaultServerName(account: Account): string {
-  return /^account-\d+$/.test(account.name) && account.email
-    ? account.email.split('@')[0]
-    : account.name;
-}
-export function remoteControlArgs(account: Account, project: ProjectFolder): string[] {
-  const { spawn = 'same-dir', name, capacity } = project.settings ?? {};
-  const base = defaultServerName(account);
-  // An extra project's sessions also carry its folder name and a short hash of its path.
-  const label =
-    name ??
-    (project.primary
-      ? base
-      : base +
-        '-' +
-        (basename(project.folder)
-          .replace(/[^\p{L}\p{N}._-]+/gu, '-')
-          .slice(0, 32) || 'project') +
-        '-' +
-        createHash('sha256').update(project.folder).digest('hex').slice(0, 8));
+// Without a name, Claude names the sessions itself.
+export function remoteControlArgs(settings: ProjectSettings = {}): string[] {
+  const { spawn = 'same-dir', name, capacity } = settings;
   return [
     '--spawn',
     spawn,
     ...(capacity && spawn !== 'session' ? ['--capacity', String(capacity)] : []),
-    '--remote-control-session-name-prefix',
-    label,
-    ...(name || !project.primary ? ['--name', label] : []),
+    ...(name ? ['--remote-control-session-name-prefix', name, '--name', name] : []),
   ];
 }
 export function describeSettings(settings: ProjectSettings | undefined): string {
