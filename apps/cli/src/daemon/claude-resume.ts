@@ -95,7 +95,13 @@ export const forgetResume = (a: Account, folder: string) => unsaved.delete(unsav
 
 // Before a server starts, put its account's copy in place of another login's record. With no
 // copy, clear a record that a running server holds, or the new server would never write its own.
-export async function restoreRecord(c: Context, a: Account, folder: string, servers: Server[]) {
+// Returns the environment the record now offers.
+export async function restoreRecord(
+  c: Context,
+  a: Account,
+  folder: string,
+  servers: Server[],
+): Promise<string | undefined> {
   const path = recordPath(c, a, folder);
   const current = await read(path);
   const owner =
@@ -103,8 +109,12 @@ export async function restoreRecord(c: Context, a: Account, folder: string, serv
     servers.find((s) => s.pid === current.pid && s.folder === folder && s.account.name !== a.name);
   if (owner) await write(copyPath(c, owner.account, folder), current);
   const copy = await read(copyPath(c, a, folder));
-  if (copy && !(current && sameLogin(current, copy))) await write(path, copy);
-  else if (!copy && owner && alive(owner.pid)) await rm(path, { force: true });
+  if (copy && !(current && sameLogin(current, copy))) {
+    await write(path, copy);
+    return copy.environmentId;
+  }
+  if (!copy && owner && alive(owner.pid)) await rm(path, { force: true });
+  else return current?.environmentId;
 }
 
 // Waits for the new server to write its record, then keeps a copy. Returns false when another
@@ -116,20 +126,25 @@ export async function keepRecord(
   server: ProcessIdentity,
   servers: Server[],
   check: () => void,
+  offered?: string,
 ): Promise<boolean> {
   const path = recordPath(c, a, folder);
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 10_000;
   let record: Record | undefined,
     last: Record | undefined,
     since = 0,
+    writes = 0,
     running = true;
   while (Date.now() < deadline) {
     check();
     record = await read(path);
-    if (record?.pid === server.pid && record.mtime !== last?.mtime)
-      [last, since] = [record, Date.now()];
-    // Claude writes its record once or twice as it starts. Keep the last write.
-    else if (last && Date.now() - since >= 3_000) break;
+    if (record?.pid === server.pid && record.mtime !== last?.mtime) {
+      writes++;
+      if (!last) since = Date.now();
+      last = record;
+    }
+    // Claude writes a new environment's record once as it starts, and a reused one's twice.
+    if (last && (last.environmentId !== offered || writes > 1 || Date.now() - since > 3_000)) break;
     if (!(running = await sameProcess(c, server))) {
       record = await read(path);
       break;

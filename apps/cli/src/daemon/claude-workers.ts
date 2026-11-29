@@ -351,8 +351,9 @@ export async function reconcileClaudeWorkers(
         if (canonical !== target.folder)
           throw new Error('The configured directory now resolves to a different path.');
         const shared = sharing?.folders.has(canonical) && sharing;
+        let offered: string | undefined;
         const launchServer = async () => {
-          if (shared) await restoreRecord(c, a, canonical, shared.servers());
+          if (shared) offered = await restoreRecord(c, a, canonical, shared.servers());
           const launch: Launch = { at: Date.now(), failure: launches.get(file)?.failure };
           launches.set(file, launch);
           const server = {
@@ -377,12 +378,15 @@ export async function reconcileClaudeWorkers(
         owned = await launchServer();
         // Servers in a shared folder start one at a time, each once the last wrote its record.
         // A record rewritten by another server just before this one read it gets one retry.
-        if (shared && !(await keepRecord(c, a, canonical, owned, shared.servers(), check))) {
-          await terminate(c, owned);
-          owned = await launchServer();
-          await keepRecord(c, a, canonical, owned, shared.servers(), check);
-        }
-        if (!shared) forgetResume(a, canonical);
+        if (shared) {
+          const keep = (server: ProcessIdentity) =>
+            keepRecord(c, a, canonical, server, shared.servers(), check, offered);
+          if (!(await keep(owned))) {
+            await terminate(c, owned);
+            owned = await launchServer();
+            await keep(owned);
+          }
+        } else forgetResume(a, canonical);
       }
       // A server started before dojo recorded its options used the defaults.
       const started = owned.projectArgs ?? remoteControlArgs(a, { ...target, settings: undefined });
