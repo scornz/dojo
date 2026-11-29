@@ -18,6 +18,10 @@ const dir =
     : (process.env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'));
 if ('ANTHROPIC_API_KEY' in process.env || 'OPENAI_API_KEY' in process.env)
   throw new Error('Provider authentication overrides leaked into the fixture.');
+// testing/daemon.mjs sets these to stand in for a Claude Code or Codex session.
+const session = ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID'];
+if (session.some((k) => process.env[k] === 'fixture-only'))
+  throw new Error('Claude Code or Codex session variables leaked into the fixture.');
 // Claude keeps its first-run Remote Control answer in the profile's .claude.json.
 const consentRecorded = () => {
   const file = process.env.CLAUDE_CONFIG_DIR
