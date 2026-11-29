@@ -397,6 +397,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/shared-ssh.mjs', native]],
   [process.execPath, ['testing/claude-projects.mjs', native]],
   [process.execPath, ['testing/rc-consent.mjs', native]],
+  [process.execPath, ['testing/manual-daemon.mjs', native]],
   [process.execPath, ['testing/rc-settings.mjs', native]],
   [process.execPath, ['testing/rc-resume.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],

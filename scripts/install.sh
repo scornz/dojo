@@ -11,7 +11,8 @@ while [ "$#" -gt 0 ]; do
       from_dir="$(CDPATH= cd -P -- "$2" && pwd)" || exit 1
       [ -f "$from_dir/manifest.json" ] || { echo 'The selected bundle has no manifest.json.' >&2; exit 1; }
       shift 2 ;;
-    *) echo 'Usage: sh install.sh [--from-dir DIRECTORY]' >&2; exit 2 ;;
+    --manual-daemon) export DOJO_DAEMON_MODE=manual; shift ;;
+    *) echo 'Usage: sh install.sh [--from-dir DIRECTORY] [--manual-daemon]' >&2; exit 2 ;;
   esac
 done
 if [ -z "$from_dir" ]; then

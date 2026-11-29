@@ -55,6 +55,30 @@ To remove dojo from a machine, run `dojo uninstall`. It keeps `~/.dojo`, which h
 and the sign-ins for accounts you added; delete that folder to remove those too. If you installed
 dojo with Homebrew or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
 
+### Run the daemon yourself
+
+dojo's daemon keeps each account's Remote Control and Codex servers running. dojo starts it for you:
+as a LaunchAgent on macOS, and as a systemd user service or from your shell startup files on Linux.
+To run it yourself instead, so `claude` gets your terminal's environment and the macOS permissions
+you gave that terminal, install with:
+
+```sh
+curl -fsSL https://github.com/scornz/dojo/releases/latest/download/install.sh | sh -s -- --manual-daemon
+```
+
+With Homebrew or npm, set `DOJO_DAEMON_MODE=manual` the first time you run `dojo`. If dojo is
+already installed, run `dojo daemon mode manual`, and `dojo daemon mode service` to switch back.
+
+Then keep the daemon running in a terminal, for example in tmux:
+
+```sh
+tmux new -s dojo 'while :; do dojo daemon run; sleep 1; done'
+```
+
+When dojo updates itself, the daemon exits and the loop starts the new version, which keeps the
+running servers. dojo never starts the daemon in this mode; it tells you when it isn't running. To
+set up a new host the same way, run `DOJO_DAEMON_MODE=manual dojo host add <alias>`.
+
 ## Usage
 
 Run `dojo` to open the dashboard. The first time, a short guide walks you through setup. You can
