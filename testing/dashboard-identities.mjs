@@ -10,6 +10,7 @@ import {
   profileItem,
   verifiedIdentity,
 } from '../apps/cli/src/tui/presentation.ts';
+import { DashboardController } from '../apps/cli/src/tui/controller.ts';
 const now = Date.now(),
   time = (n) => new Date(now + n).toISOString(),
   mail = 'shared@example.invalid';
@@ -191,4 +192,65 @@ assert.equal(accountItems(unavailableOnly, null, 'hosts', new Map()).length, 3);
 assert.equal(placements(machines(unavailableOnly)).length, 2);
 console.log(
   'PASS dashboard groups verified provider identities across host aliases and keeps unsigned profiles scoped',
+);
+
+const notInstalled = 'Codex is not installed for this Mac user. Install it, then refresh.';
+const mac = {
+  ...data,
+  hosts: [
+    machine('laptop', [
+      { ...claudeA, desktop: { available: true } },
+      { ...codexA, desktop: { available: false, reason: notInstalled } },
+    ]),
+    data.hosts[1],
+  ],
+};
+const executed = [];
+const dashboard = () => {
+  const noop = () => {};
+  const hooks = { paint: noop, refresh: noop, saveTheme: noop, saveReducedMotion: noop };
+  const c = new DashboardController(
+    { ...hooks, loadSessions: noop, quit: noop, execute: (a) => executed.push(a) },
+    false,
+    '/unused',
+  );
+  c.data = mac;
+  return c;
+};
+const press = (c, id) => {
+  c.model();
+  c.focus = id;
+  c.input({ key: 'enter' });
+};
+const labels = (c) => c.model().detail.actions.map((a) => a.label);
+const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+const runOn = (value) => Object.defineProperty(process, 'platform', { value });
+try {
+  runOn('linux');
+  assert.deepEqual(labels(dashboard()), []);
+  runOn('darwin');
+  const c = dashboard();
+  const [open] = c.model().detail.actions;
+  assert.equal(open.label, 'Open desktop app');
+  press(c, open.id);
+  assert.deepEqual(executed, [{ kind: 'desktop', tool: 'claude', account: 'main' }]);
+  c.input({ text: 'j' });
+  const codexDetail = c.model().detail;
+  assert.equal(codexDetail.title, mail);
+  assert.deepEqual(codexDetail.actions, []);
+  assert.deepEqual(codexDetail.fields.at(-1), {
+    label: 'Desktop',
+    value: notInstalled,
+    tone: 'warn',
+  });
+  c.input({ text: 'k' });
+  const local = placements(machines(mac))[0];
+  press(c, 'detail:profile:' + accountKey(local));
+  assert.equal(c.model().detail.title, 'main · Default profile');
+  assert.ok(labels(c).includes('Open desktop app'));
+} finally {
+  Object.defineProperty(process, 'platform', platform);
+}
+console.log(
+  'PASS overview accounts open the local desktop app on macOS, show why it is unavailable, and keep the profile button',
 );
