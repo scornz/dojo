@@ -13,8 +13,6 @@ The host list now shows when each SSH host last answered, so stale hosts are eas
 - `dojo host list` prints the same time.
 
 Testing: `node testing/hosts.mjs` passes; checked by hand against a stopped devbox.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 ## A fix
@@ -28,8 +26,6 @@ Codex usage doubled after a daemon restart because dojo read old session logs ag
 - Wrong totals correct themselves on the next refresh.
 
 Testing: `node testing/usage.mjs`, plus a manual restart with two Codex sessions open.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 ## Trimming a long draft
@@ -73,8 +69,6 @@ A first run used to open an empty dashboard; now dojo walks you through adding a
 - Esc skips it.
 
 Testing: `node testing/tui-layout.mjs` covers both screens; tried a first run with an empty HOME.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 What went:
