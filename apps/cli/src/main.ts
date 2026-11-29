@@ -17,9 +17,12 @@ const interrupt = () => {
 };
 process.on('SIGINT', interrupt);
 process.once('SIGTERM', cancel);
+const argv = process.argv.slice(2);
+// `dojo update --version <version>` rules out a top-level --version option, so map it here.
+if (argv[0] === '--version' || argv[0] === '-v') argv[0] = 'version';
 try {
-  if (packaged) await (await import('./core/install.ts')).handOff(context, process.argv.slice(2));
-  await buildProgram(context).parseAsync(process.argv);
+  if (packaged) await (await import('./core/install.ts')).handOff(context, argv);
+  await buildProgram(context).parseAsync(argv, { from: 'user' });
 } catch (error) {
   context.stderr(`dojo: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = context.signal.aborted ? 130 : 1;
