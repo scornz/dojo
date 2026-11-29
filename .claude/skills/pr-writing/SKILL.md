@@ -68,6 +68,3 @@ Write the body to a file and post with `gh pr create --title "$TITLE" --body-fil
 and keep the author's wording unless the facts changed.
 
 See [references/examples.md](references/examples.md) for two PRs and a trimmed long draft.
-
-<!-- Adapted from withlo/lo's pr-writing skill (GPL-3.0, see LICENSE). Rewritten for dojo,
-2026-11-29. -->
