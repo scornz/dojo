@@ -372,6 +372,7 @@ for (const [program, args] of [
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/claude-cold-usage.mjs']],
   [process.execPath, ['testing/codex-controls.mjs', native]],
   [process.execPath, ['testing/rc-cli.mjs', native]],
+  [process.execPath, ['testing/shared-ssh.mjs', native]],
   [process.execPath, ['testing/claude-projects.mjs', native]],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/remote-sign-in.mjs', native]],

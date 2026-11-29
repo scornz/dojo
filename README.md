@@ -70,6 +70,13 @@ dojo rc add ~/code/web --account work       # serve a folder through Remote Cont
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.
 
+dojo keeps one SSH connection open to each host and reuses it, so only the first command waits for
+SSH to connect. The connection closes 10 minutes after its last use.
+
+If a host asks for a password, a one-time code or a key passphrase that isn't in ssh-agent, dojo
+asks for it once in your terminal when you add the host. After the connection closes, the host shows
+as needing sign-in. Choose **Reconnect** on it in the dashboard, or run `dojo host connect <alias>`.
+
 ## Themes
 
 Press `s` to open Settings, where you can pick a theme or turn on reduced motion. To add your own

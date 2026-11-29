@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { identifyProduct, existingServiceEvidence, productId } from '../core/product.ts';
 import { parsePeerStatus } from './peer-status.ts';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -23,7 +23,6 @@ const executable = '"$HOME/.local/bin/dojo"';
 const identityPrefix = `{"product":"${productId}","version":"`;
 const currentProductGuard = `info=$(DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null) || exit 1
 case "$info" in '${identityPrefix}'*) ;; *) exit 1;; esac`;
-const connectionOptions = ['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes'];
 // `uname -sm` output for each release binary.
 const unameTargets = new Map<string, PlatformTarget>([
   ['Darwin arm64', 'darwin-arm64'],
@@ -49,16 +48,50 @@ function noUpdateEnv(context: Context): string {
   return context.env.DOJO_NO_UPDATE === '1' ? 'export DOJO_NO_UPDATE=1; ' : '';
 }
 
-function ssh(
+export class HostError extends Error {
+  constructor(
+    readonly state: 'sign_in_needed' | 'unreachable',
+    host: string,
+  ) {
+    super(
+      state === 'sign_in_needed'
+        ? `Sign-in needed. Run dojo host connect ${host}.`
+        : `Unreachable. Check that ssh ${host} works.`,
+    );
+  }
+}
+
+// Calls to a host share one SSH connection, so only the first pays for the handshake and any
+// password prompt. ssh adds 17 characters to the socket path while creating it; macOS allows 104.
+async function sshOptions(context: Context, batch = true): Promise<string[]> {
+  const options = ['-o', 'ConnectTimeout=10', ...(batch ? ['-o', 'BatchMode=yes'] : [])];
+  const folder = join(context.paths.config, 'ssh');
+  if (folder.length > 45 || /["%]/.test(folder)) return options;
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await chmod(folder, 0o700);
+  return [
+    ...options,
+    ...['-o', 'ControlMaster=auto', '-o', `ControlPath="${folder}/%C"`],
+    ...['-o', 'ControlPersist=10m', '-o', 'ServerAliveInterval=15'],
+  ];
+}
+
+async function ssh(
   context: Context,
   host: string,
   script: string,
   timeoutMs: number,
   interactive = false,
 ): Promise<RunResult> {
-  const options = interactive ? ['-o', 'ConnectTimeout=10', '-t'] : [...connectionOptions, '-T'];
   return context.runner.spawn(
-    ['ssh', ...options, '--', sshAlias(host), `sh -c ${shellQuote(script)}`],
+    [
+      'ssh',
+      ...(await sshOptions(context, !interactive)),
+      interactive ? '-t' : '-T',
+      '--',
+      sshAlias(host),
+      `sh -c ${shellQuote(script)}`,
+    ],
     {
       env: context.env,
       signal: context.signal,
@@ -66,6 +99,16 @@ function ssh(
       stdio: interactive ? 'inherit' : 'pipe',
     },
   );
+}
+
+// Opens the shared connection in the terminal, so SSH can ask for a password or passphrase.
+export async function connectHost(context: Context, value: string): Promise<void> {
+  const host = sshAlias(value);
+  const result = await context.runner.spawn(
+    ['ssh', ...(await sshOptions(context, false)), '--', host, 'true'],
+    { env: context.env, signal: context.signal, stdio: 'inherit' },
+  );
+  if (result.code !== 0) throw new Error(`SSH could not connect to ${host}.`);
 }
 
 async function checkedSsh(
@@ -76,7 +119,45 @@ async function checkedSsh(
   action: string,
   localBundle = false,
 ): Promise<string> {
-  const result = await ssh(context, host, script, timeoutMs);
+  return checked(host, await ssh(context, host, script, timeoutMs), action, localBundle);
+}
+
+// A shared connection can outlive its network, such as after sleep. A read that then fails or
+// stalls stops sharing it and runs once more on a fresh connection.
+async function readSsh(
+  context: Context,
+  host: string,
+  script: string,
+  timeoutMs: number,
+  action: string,
+): Promise<string> {
+  const attempt = () =>
+    ssh(context, host, script, timeoutMs).catch((): RunResult => {
+      context.signal.throwIfAborted();
+      return { code: 255, stdout: '', stderr: '' };
+    });
+  let result = await attempt();
+  if (result.code === 255) {
+    const stop = await context.runner
+      .spawn(['ssh', ...(await sshOptions(context)), '-O', 'stop', '--', host], {
+        env: context.env,
+        signal: context.signal,
+        timeoutMs: 5_000,
+      })
+      .catch(() => undefined);
+    if (stop?.code === 0) result = await attempt();
+  }
+  return checked(host, result, action);
+}
+
+function checked(host: string, result: RunResult, action: string, localBundle = false): string {
+  if (result.code === 255)
+    throw new HostError(
+      /Permission denied|Host key verification failed/.test(result.stderr)
+        ? 'sign_in_needed'
+        : 'unreachable',
+      host,
+    );
   if (
     result.code !== 0 &&
     localBundle &&
@@ -102,7 +183,7 @@ fi
 if [ ! -f ${executable} ] || [ ! -x ${executable} ] || [ -L ${executable} ]; then echo unknown; exit 0; fi
 DOJO_NO_UPDATE=1 ${executable} --json version 2>/dev/null || echo unknown`;
   const [machine, raw = ''] = (
-    await checkedSsh(context, host, script, 20_000, 'inspect the remote installation')
+    await readSsh(context, host, script, 20_000, 'inspect the remote installation')
   ).split(/\r?\n/);
   const target = unameTargets.get(machine);
   if (!target) throw new Error(`${host} must run macOS or Linux on arm64 or x86_64.`);
@@ -217,7 +298,7 @@ basename "$directory"`,
       throw new Error(`Dojo could not verify the staging directory on ${host}.`);
     remoteDirectory = `.local/bin/${staging}`;
     const copy = await context.runner.spawn(
-      ['scp', ...connectionOptions, '--', localPath, `${host}:${remoteDirectory}/dojo`],
+      ['scp', ...(await sshOptions(context)), '--', localPath, `${host}:${remoteDirectory}/dojo`],
       { env: context.env, signal: context.signal, timeoutMs: fromDir ? 180_000 : 60_000 },
     );
     if (copy.code !== 0) throw new Error(`Dojo could not copy its binary to ${host}.`);
@@ -272,6 +353,7 @@ export async function addHost(
   expectedHost?: string,
 ): Promise<void> {
   const host = sshAlias(value);
+  if (process.stdin.isTTY) await connectHost(context, host);
   const found = await inspectHost(context, host);
   if (expectedHost !== undefined && expectedHost !== hostObservation(found))
     throw new Error(
@@ -356,11 +438,10 @@ async function remoteObservation(
   host: string,
   command: 'status' | 'session list',
 ): Promise<string> {
-  const preflight = currentProductGuard;
-  return checkedSsh(
+  return readSsh(
     context,
     host,
-    `${preflight}; export DOJO_NO_UPDATE=1; exec ${executable} --json ${command}`,
+    `${currentProductGuard}; export DOJO_NO_UPDATE=1; exec ${executable} --json ${command}`,
     15_000,
     'read ' + command,
   );
@@ -402,7 +483,7 @@ exec ${executable} ${args.map(shellQuote).join(' ')}`;
   return {
     host,
     marker,
-    argv: ['ssh', ...connectionOptions, '-t', '--', host, `sh -c ${shellQuote(script)}`],
+    argv: ['ssh', ...(await sshOptions(context)), '-t', '--', host, `sh -c ${shellQuote(script)}`],
   };
 }
 

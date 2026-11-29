@@ -5,7 +5,12 @@ import { readLocalSessions } from '../sessions/read.ts';
 import { remoteSessions, sshAlias } from '../hosts/remote.ts';
 import { desktopPlans } from '../open/focus.ts';
 import type { AccountStatus, DaemonStatus } from '../daemon/supervisor.ts';
-import { accountObservation, statusAll, type CombinedStatus } from '../hosts/status.ts';
+import {
+  accountObservation,
+  combineAccounts,
+  statusAll,
+  type CombinedStatus,
+} from '../hosts/status.ts';
 import type { SessionReport } from '../sessions/controller.ts';
 import { recentSessionSchema, sessionSchema } from '../sessions/types.ts';
 
@@ -19,9 +24,15 @@ const projectRows = z.array(
   }),
 );
 
-function currentSnapshot(snapshot: CombinedStatus): CombinedStatus {
+function currentSnapshot(snapshot: CombinedStatus, previous?: CombinedStatus): CombinedStatus {
   const hosts = snapshot.hosts.map((node) => {
-    if (!('status' in node)) return node;
+    // A host keeps its last reading on screen until the new one arrives.
+    if (!('status' in node))
+      return (
+        (node.state === 'connecting' &&
+          previous?.hosts.slice(1).find((known) => known.host === node.host)) ||
+        node
+      );
     const accounts = node.status.accounts.map((account) => ({
       ...account,
       ...accountObservation(account),
@@ -30,7 +41,7 @@ function currentSnapshot(snapshot: CombinedStatus): CombinedStatus {
     }));
     return { ...node, status: { ...node.status, accounts } };
   });
-  return { ...snapshot, hosts };
+  return { ...snapshot, hosts, accounts: combineAccounts(hosts) };
 }
 
 type DesktopCheck = NonNullable<AccountStatus['desktop']>;
@@ -68,7 +79,7 @@ export async function readDashboard(
     }
   }
   const decorate = (snapshot: CombinedStatus) => {
-    const result = currentSnapshot(snapshot);
+    const result = currentSnapshot(snapshot, options.previous);
     const local = result.hosts[0];
     if (!inspectDesktop || !local || !('status' in local)) return result;
     for (const tool of toolSchema.options) {
