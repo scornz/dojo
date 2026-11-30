@@ -199,7 +199,6 @@ export async function addAccount(context: Context, tool: Tool, pairDevices = tru
   let pairing: Account | undefined;
   try {
     await prepareConfig(context);
-    await registerDefault(context, tool);
     const account = await nextAccount(context, tool);
     await checkProfileRoot(context, account);
     const argv = await providerLoginArgs(context, account);

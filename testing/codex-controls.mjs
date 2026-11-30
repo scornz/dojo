@@ -80,7 +80,8 @@ try {
             name +
             '"\ntool="codex"\nemail="' +
             name +
-            '@example.invalid"\n',
+            '@example.invalid"\n' +
+            (name === 'main' ? 'registered = true\n' : ''),
         )
         .join(''),
   );

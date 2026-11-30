@@ -108,7 +108,11 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
     await mkdir(dir, { recursive: true });
     const tool = name === 'codex' ? 'codex' : 'claude';
     const email = tool + '-' + name + '@example.invalid';
-    await writeFile(join(dir, 'fixture-account.json'), JSON.stringify({ email }));
+    // Codex keeps its login in auth.json.
+    await writeFile(
+      join(dir, tool === 'codex' ? 'auth.json' : 'fixture-account.json'),
+      JSON.stringify(tool === 'codex' ? { fixtureAccount: { email } } : { email }),
+    );
     if (tool === 'claude')
       await writeFile(
         join(name === 'work' ? dir : home, '.claude.json'),
