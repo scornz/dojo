@@ -126,10 +126,10 @@ Until you choose a folder, Remote Control serves your home folder, and its sessi
 file there. To serve another folder, run `dojo rc set-primary <folder>`.
 
 `dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
-`session`), `--name` for the server's sessions and `--capacity` for the most sessions at once.
-`worktree` needs a folder in a git repository. A running server keeps its settings until it
-restarts, and `dojo rc list` shows the new ones as pending. Several logins can serve the same
-folder, and each gets its own sessions back after a restart.
+`session`), `--name` to name the server's sessions in place of the machine's hostname, and
+`--capacity` for the most sessions at once. `worktree` needs a folder in a git repository. A running
+server keeps its settings until it restarts, and `dojo rc list` shows the new ones as pending.
+Several logins can serve the same folder, and each gets its own sessions back after a restart.
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.

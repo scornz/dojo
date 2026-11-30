@@ -15,12 +15,10 @@ const home = await realpath(await mkdtemp('/tmp/dojo-rc-settings-')),
 const profiles = {
   main: join(home, '.claude'),
   work: join(config, 'claude/work/config'),
-  'account-2': join(config, 'claude/account-2/config'),
 };
 const emails = {
   main: 'main@example.invalid',
   work: 'work@example.invalid',
-  'account-2': 'pat.lee@example.invalid',
 };
 const env = {
   HOME: home,
@@ -115,19 +113,22 @@ try {
   assert.equal(work.args.name, 'alt');
   assert.deepEqual(work.settings, { spawn: 'worktree', name: 'alt', capacity: 4 });
   assert.equal(work.pending, undefined);
+  console.log(
+    'PASS rc set-primary and rc add save spawn mode, name and capacity, and new servers start with them',
+  );
+
+  // Without a name, Claude picks its own session names.
   const main = await started('main', home);
   assert.deepEqual(
     [main.args.spawn, main.args.capacity, main.args.prefix, main.args.name],
-    ['same-dir', null, 'main', null],
+    ['same-dir', null, null, null],
   );
   const mainExtra = await started('main', extra);
-  assert.equal(mainExtra.args.spawn, 'worktree');
-  assert.match(mainExtra.args.prefix, /^main-extra-[a-f0-9]{8}$/);
-  const automatic = await started('account-2', home);
-  assert.equal(automatic.args.prefix, 'pat.lee');
-  console.log(
-    'PASS rc set-primary and rc add save spawn mode, name and capacity, and new servers start with them; default names stay main, the account name, or the email for an automatic id',
+  assert.deepEqual(
+    [mainExtra.args.spawn, mainExtra.args.prefix, mainExtra.args.name],
+    ['worktree', null, null],
   );
+  console.log('PASS primary and extra folders without a name pass no session naming flags');
 
   // A change waits for the next start and shows as pending until then.
   await run('rc', 'set', repo, '--account', 'work', '--spawn', 'same-dir', '--capacity', '2');
