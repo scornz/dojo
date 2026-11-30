@@ -25,7 +25,15 @@ function write(name, manifest, files) {
     JSON.stringify({ name, ...common, ...manifest }, null, 2),
   );
   copyFileSync('LICENSE', join(dir, 'LICENSE'));
-  copyFileSync('README.md', join(dir, 'README.md'));
+  // npm doesn't serve the repo's files, so point README images at GitHub.
+  const readme = readFileSync('README.md', 'utf8');
+  writeFileSync(
+    join(dir, 'README.md'),
+    readme.replace(
+      /(src|srcset)="media\//g,
+      '$1="https://raw.githubusercontent.com/scornz/dojo/main/media/',
+    ),
+  );
   for (const [from, to] of Object.entries(files)) copyFileSync(from, join(dir, to));
   return { name, dir };
 }
