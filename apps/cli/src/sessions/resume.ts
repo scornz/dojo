@@ -16,7 +16,7 @@ export interface ResumeTarget {
   title: string;
 }
 
-export function slugSessionName(text: string): string {
+function slugSessionName(text: string): string {
   const slug = text
     .trim()
     .replace(/[^A-Za-z0-9._-]+/g, '-')

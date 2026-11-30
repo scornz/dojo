@@ -183,6 +183,12 @@ try {
     folder.replace(/[^A-Za-z0-9]/g, '-'),
     live.id + '.jsonl',
   );
+  await writeFile(
+    transcript,
+    JSON.stringify({ type: 'custom-title', customTitle: 'Fix login bug', sessionId: live.id }) +
+      '\n',
+    { flag: 'a' },
+  );
   const original = await readFile(transcript);
   await exec('tmux', ['-L', env.DOJO_TMUX_SOCKET, 'kill-session', '-t', '=dojo-claude-main'], {
     env,
@@ -265,8 +271,24 @@ try {
     timeout: 3000,
   });
   console.log('PASS a failed managed-pane close prevents launching the destination');
+  await exec(
+    'tmux',
+    [
+      '-L',
+      env.DOJO_TMUX_SOCKET,
+      'new-session',
+      '-d',
+      '-s',
+      'dojo-claude-main',
+      '-n',
+      'Fix-login-bug',
+      'sleep 600',
+    ],
+    { env, timeout: 3000 },
+  );
   const idle = await run('session', 'continue', live.id, '--account', 'main');
   assert.ok(idle.target.startsWith('dojo-claude-main:'));
+  assert.equal(idle.name, 'Fix-login-bug-2');
   const fromMain = await wait((r) => r.live.find((s) => s.id === live.id && s.account === 'main'));
   const source = JSON.parse(await readFile(join(one, 'sessions', fromMain.pid + '.json'), 'utf8'));
   await writeFile(
@@ -278,7 +300,7 @@ try {
   assert.notEqual(dest.pid, fromMain.pid);
   assert.equal(dest.cwd, folder);
   assert.equal(dest.tmux.target, switched.target);
-  assert.ok(switched.name.startsWith('work-'));
+  assert.equal(switched.name, 'Fix-login-bug');
   assert.deepEqual(JSON.parse(await readFile(join(two, 'fixture-resume.json'), 'utf8')), {
     id: live.id,
     cwd: folder,
@@ -293,6 +315,7 @@ try {
   console.log(
     'PASS inactive and live Claude sessions continue across accounts in their original folder with one writer and preserved history',
   );
+  console.log('PASS a continued conversation keeps a unique name from its title, not the account');
   await run('session', 'close', live.id, '--account', 'work');
   await writeFile(join(one, 'fixture-hold-registration'), '1');
   const pending = await run('session', 'continue', live.id, '--account', 'main');
