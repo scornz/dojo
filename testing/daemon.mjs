@@ -416,6 +416,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/claude-projects.mjs', native]],
   [process.execPath, ['testing/rc-consent.mjs', native]],
   [process.execPath, ['testing/manual-daemon.mjs', native]],
+  [process.execPath, ['testing/daemon-update.mjs', native]],
   [process.execPath, ['testing/rc-settings.mjs', native]],
   [process.execPath, ['testing/rc-resume.mjs', native]],
   [process.execPath, ['testing/exec.mjs', native]],

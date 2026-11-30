@@ -129,14 +129,13 @@ export async function ensureDaemon(context: Context): Promise<DaemonStatus> {
   const release = await waitLock(context, daemonPaths(context).startLock);
   try {
     const old = await daemonStatus(context);
-    if (old.daemon?.product === productId && old.daemon.version === context.version) return old;
-    if (old.daemon) {
-      if (old.daemon.product !== productId)
-        throw new Error(
-          'Another Dojo product owns this service. Use the verified installer for a deliberate replacement.',
-        );
-      await stopDaemon(context);
-    }
+    if (old.daemon && old.daemon.product !== productId)
+      throw new Error(
+        'Another Dojo product owns this service. Use the verified installer for a deliberate replacement.',
+      );
+    // A daemon of another version exits once it sees the updated binary and leaves its servers
+    // for the next daemon. Stopping it here would stop them too.
+    if (old.daemon) return old;
     const child = context.runner.start([process.execPath, 'daemon', 'run'], {
       env: context.env,
       cwd: context.paths.home,
