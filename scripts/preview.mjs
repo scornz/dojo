@@ -1,4 +1,3 @@
-import { finalizeMacPreview } from './preview-signature.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -69,28 +68,6 @@ if (!env.BUN_INSTALL_CACHE_DIR && process.env.HOME)
   env.BUN_INSTALL_CACHE_DIR = join(process.env.HOME, '.bun', 'install', 'cache');
 try {
   command('pnpm', ['compile'], root, env);
-  const darwin = join(dist, 'dojo-darwin-arm64');
-  if (process.platform === 'darwin') {
-    const verify = () => command('/usr/bin/codesign', ['--verify', '--strict', darwin], root, env);
-    try {
-      verify();
-    } catch {
-      command(
-        '/usr/bin/codesign',
-        [
-          '--force',
-          '--sign',
-          '-',
-          '--preserve-metadata=identifier,entitlements',
-          '--timestamp=none',
-          darwin,
-        ],
-        root,
-        env,
-      );
-      verify();
-    }
-  } else finalizeMacPreview(darwin);
   command(process.execPath, ['scripts/release.mjs', '--prepare-only'], root, env);
   // Mach-O CPU types and ELF machine numbers for each target.
   const machines = {
