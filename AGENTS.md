@@ -81,8 +81,8 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
 ## Releases
 
 - The version and release stage live in `apps/cli/package.json`. Change them in a PR.
-- npm trusts `release.yml` in `scornz/dojo` to publish the packages, so keep that file name and
-  never add an npm token.
+- npm trusts `release.yml` in `scornz/dojo`, in the `npm` environment, to publish the packages, so
+  keep that file name and environment and never add an npm token.
 - Self-update, the installer's `latest` link and the Homebrew tap only see published releases, never
   drafts.
 - Agents never approve a deployment, publish a draft release themselves or change the `release`
