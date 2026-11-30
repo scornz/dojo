@@ -16,6 +16,7 @@ import {
   link,
   copyFile,
 } from 'node:fs/promises';
+import { inTerminal } from './email-accounts.mjs';
 const exec = promisify(execFile);
 const binary = resolve(process.argv[2] ?? `dist/dojo-${process.platform}-${process.arch}`);
 const root = await realpath(
@@ -26,18 +27,14 @@ const home = join(root, 'local'),
   bin = join(root, 'bin'),
   fixture = resolve('testing/fixtures/remote-cli.mjs');
 const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
-const command = (...args) =>
-  exec(binary, args, {
-    cwd: home,
-    env: {
-      HOME: home,
-      PATH: bin + ':/usr/bin:/bin',
-      DOJO_NO_UPDATE: '1',
-      DOJO_TEST_ONLY: '1',
-      DOJO_TMUX_SOCKET: 'dojo-rc-test-' + process.pid,
-    },
-    timeout: 15000,
-  });
+const env = {
+  HOME: home,
+  PATH: bin + ':/usr/bin:/bin',
+  DOJO_NO_UPDATE: '1',
+  DOJO_TEST_ONLY: '1',
+  DOJO_TMUX_SOCKET: 'dojo-rc-test-' + process.pid,
+};
+const command = (...args) => exec(binary, args, { cwd: home, env, timeout: 15000 });
 const remote = (...args) => command('--json', 'rc', ...args);
 const json = async (...args) => JSON.parse((await remote(...args)).stdout);
 const work = join(peer, "first project's directory"),
@@ -61,7 +58,7 @@ try {
     { mode: 0o700 },
   );
   for (const h of [home, peer]) {
-    await mkdir(join(h, '.dojo', 'host'), { recursive: true, mode: 0o700 });
+    await mkdir(join(h, '.dojo'), { recursive: true, mode: 0o700 });
     await mkdir(join(h, '.local', 'bin'), { recursive: true, mode: 0o700 });
     const installed = join(h, '.local', 'bin', 'dojo');
     await link(binary, installed).catch((e) => {
@@ -85,8 +82,13 @@ try {
   const at = ['--account', 'main', '--host', 'testbox'];
   const prior = await json('list', ...at);
   assert.equal(prior.daemon, 'offline');
-  assert.equal(prior.projects[0].folder, join(peer, '.dojo', 'host'));
+  assert.equal(prior.projects[0].folder, peer);
   assert.equal(prior.projects[0].state, 'unreported');
+  // The host asks, since only it knows the account serves its home folder.
+  const asked = await inTerminal(binary, env, ['rc', 'enable', ...at]);
+  assert.equal(asked.code, 0, asked.out);
+  assert.match(asked.out, /in your home folder \(~\)\? \[y\/N\]/);
+  assert.match(asked.out, /Remote Control unchanged\./);
   const raw = "~/first project's directory";
   const plan = await json('set-primary', raw, ...at, '--preview');
   assert.equal(plan.folder, work);
@@ -105,7 +107,7 @@ try {
   const unchanged = await json('set-primary', raw, ...at, '--preview');
   assert.equal(unchanged.change, false);
   assert.equal((await json('list', ...at)).projects[0].folder, work);
-  assert.equal((await json('list')).projects[0].folder, join(home, '.dojo', 'host'));
+  assert.equal((await json('list')).projects[0].folder, home);
   await assert.rejects(remote('remove', raw, ...at, '--yes'), /primary/);
   const one = await json('add', 'extra project', ...at, '--preview');
   await rename(extra, extra + ' original');
@@ -135,7 +137,7 @@ try {
   await assert.rejects(remote('list', '--host', 'unregistered'), /was removed|not registered/);
   assert.equal(existsSync(join(peer, '.dojo', 'daemon', 'control.sock')), false);
   console.log(
-    'PASS Claude RC CLI previews on the registered host; confirms exact paths, records trust and Remote Control consent, preserves files, rejects stale confirmation and keeps stopped servers stopped',
+    'PASS Claude RC CLI asks and previews on the registered host; confirms exact paths, records trust and Remote Control consent, preserves files, rejects stale confirmation and keeps stopped servers stopped',
   );
 } finally {
   await rm(root, { recursive: true, force: true });

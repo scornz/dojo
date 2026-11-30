@@ -1,10 +1,11 @@
 import { checkProfileRoot } from '../accounts/layout.ts';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { basename, join, parse, resolve } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import {
   accountNameSchema,
   editConfig,
+  homeFolder,
   readConfig,
   type Account,
   type ProjectSettings,
@@ -48,15 +49,39 @@ const projectMessages = {
   consentWrite: 'Claude could not save Remote Control approval for the selected account.',
   unknown: 'Serve this folder first with dojo rc set-primary or dojo rc add.',
   capacity: 'Capacity does not apply to --spawn session.',
+  worktree: 'This folder is not in a git repository, which --spawn worktree needs.',
 };
 // A short form of the notice Claude shows before it first enables Remote Control.
 export const remoteControlNotice =
   'Use this account’s sessions from the Claude app or claude.ai/code while they run on this machine.';
 // The default account needs no --account.
-const rcEnable = (account: Account) =>
-  'dojo rc enable' + (account.name === 'main' ? '' : ' --account ' + accountArgument(account));
+const rcCommand = (command: string, account: Account, host?: string) =>
+  'dojo rc ' +
+  command +
+  (account.name === 'main' ? '' : ' --account ' + accountArgument(account)) +
+  (host ? ' --host ' + host : '');
+const rcEnable = (account: Account) => rcCommand('enable', account);
 export const remoteControlApproval = (account: Account) =>
   'Remote Control needs your approval. Run ' + rcEnable(account) + '.';
+// With no folder chosen, an account serves the home folder. The user approves it with Remote Control.
+export const servesHome = (account: Pick<Account, 'rc'>) => !account.rc?.primary;
+export const homeFolderNotice = (account: Account, host?: string) =>
+  'They can edit any file in your home folder. To use another folder, run ' +
+  rcCommand('set-primary <folder>', account, host) +
+  '.';
+export function remoteControlQuestion(account: Account): string {
+  const home = servesHome(account);
+  return [
+    remoteControlNotice,
+    home && homeFolderNotice(account),
+    'Enable Remote Control for ' +
+      (account.email ?? (account.name === 'main' ? 'the default account' : account.name)) +
+      (home ? ' in your home folder (~)' : '') +
+      '?',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 export async function askYes(context: Context, question: string): Promise<boolean> {
   const reader = createInterface({ input: process.stdin, output: process.stderr });
   try {
@@ -154,6 +179,15 @@ export async function resolveProjectFolder(context: Context, input: string): Pro
     return folder;
   } catch {
     throw new ProjectError(projectMessages.directory);
+  }
+}
+
+// Claude makes each session's worktree from the folder's git repository.
+async function checkSpawn(folder: string, settings: ProjectSettings) {
+  if (settings.spawn !== 'worktree') return;
+  for (let dir = folder; ; dir = dirname(dir)) {
+    if (await stat(join(dir, '.git')).then(Boolean, () => false)) return;
+    if (dir === dirname(dir)) throw new ProjectError(projectMessages.worktree);
   }
 }
 
@@ -259,6 +293,7 @@ export async function editClaudeProjects(
   settings: ProjectSettings = {},
 ): Promise<void> {
   accountNameSchema.parse(name);
+  if (action !== 'remove') await checkSpawn(canonicalFolder, settings);
   const unlock = await acquireLock(join(context.paths.config, 'account-changes.lock'));
   if (!unlock) throw new ProjectError(projectMessages.busy);
   try {
@@ -293,7 +328,7 @@ export async function editClaudeProjects(
         row.rc = { ...row.rc, additional: [...extras] };
       }
       // A folder's settings go when it is no longer served.
-      const served = new Set([row.rc.primary, ...extras]);
+      const served = new Set(projectFolders(row, c.hostFolder).map((p) => p.folder));
       const all = Object.fromEntries(
         Object.entries(row.rc.settings ?? {}).filter(([folder]) => served.has(folder)),
       );
@@ -329,14 +364,31 @@ export async function editClaudeProjects(
   }
 }
 
+// Records the user's yes as Claude would: its Remote Control answer, and trust for the home folder
+// when the account serves it.
+async function approveRemoteControl(context: Context, account: Account) {
+  if (servesHome(account))
+    await ensureClaudeTrust(context, account, await homeFolder(context)).catch(() => {
+      throw new ProjectError(projectMessages.trustWrite);
+    });
+  await recordRemoteControlConsent(context, account).catch(() => {
+    throw new ProjectError(projectMessages.consentWrite);
+  });
+}
+export async function remoteControlReady(context: Context, account: Account): Promise<boolean> {
+  return (
+    (await hasRemoteControlConsent(context, account)) &&
+    (!servesHome(account) ||
+      (await isClaudeProjectTrusted(context, account, await homeFolder(context))))
+  );
+}
+
 export async function enableRemoteControl(context: Context, name: string): Promise<void> {
   accountNameSchema.parse(name);
   const config = await readConfig(context);
   const account = config.accounts.find((a) => a.name === name && a.tool === 'claude');
   if (!account) throw new ProjectError(projectMessages.account);
-  await recordRemoteControlConsent(context, account).catch(() => {
-    throw new ProjectError(projectMessages.consentWrite);
-  });
+  await approveRemoteControl(context, account);
   // A running daemon also retries on its own within seconds.
   const { daemonRequest } = await import('./control.ts');
   await daemonRequest(context, 'reconcile', { tool: 'claude', name }).catch(() =>
@@ -375,6 +427,7 @@ export async function editProjectSettings(
   let folder = absoluteInput(context, input);
   if (!served.includes(folder)) folder = await resolveProjectFolder(context, input);
   if (!served.includes(folder)) throw new ProjectError(projectMessages.unknown);
+  await checkSpawn(folder, change);
   let settings: ProjectSettings = {};
   await editConfig(context, (c) => {
     const row = c.accounts.find((a) => a.name === name && a.tool === 'claude');
@@ -382,8 +435,6 @@ export async function editProjectSettings(
       throw new ProjectError(projectMessages.changed);
     settings = mergeSettings(row.rc?.settings?.[folder], change, reset);
     row.rc = { ...row.rc };
-    // Settings are kept by folder, so name the default primary folder.
-    if (!row.rc.primary && folder === hostFolder) row.rc.primary = folder;
     row.rc.settings = { ...row.rc.settings, [folder]: settings };
     if (!Object.keys(settings).length) delete row.rc.settings[folder];
     if (!Object.keys(row.rc.settings).length) delete row.rc.settings;
@@ -399,19 +450,17 @@ export async function editProjectSettings(
 // Asks after sign-in in place of Claude's own first-run question, which a background server
 // cannot answer.
 export async function offerRemoteControl(context: Context, account: Account) {
-  if (await hasRemoteControlConsent(context, account)) return;
-  const question =
-    remoteControlNotice + ' Enable Remote Control for Claude ' + accountLabel(account) + '?';
+  if (await remoteControlReady(context, account)) return;
   if (
     !context.json &&
     process.stdin.isTTY &&
     process.stdout.isTTY &&
-    (await askYes(context, question).catch(() => {
+    (await askYes(context, remoteControlQuestion(account)).catch(() => {
       context.signal.throwIfAborted();
       return false;
     }))
   )
-    return recordRemoteControlConsent(context, account);
+    return approveRemoteControl(context, account);
   context.stderr(
     'Remote Control is off for Claude ' +
       accountLabel(account) +

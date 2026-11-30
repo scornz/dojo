@@ -1,4 +1,9 @@
-import { projectFolders, remoteControlApproval, type ProjectStatus } from './claude-projects.ts';
+import {
+  projectFolders,
+  remoteControlApproval,
+  remoteControlReady,
+  type ProjectStatus,
+} from './claude-projects.ts';
 import { reconcileClaudeWorkers, stopClaudeWorkers } from './claude-workers.ts';
 import { refreshRecords, sharedFolders, type Server } from './claude-resume.ts';
 import { productId } from '../core/product.ts';
@@ -90,7 +95,8 @@ export interface ServerStatus {
 }
 export interface AccountStatus extends Account {
   rcProjects?: ProjectStatus[];
-  // False when Claude has not been allowed to start Remote Control for this account yet.
+  // False until the user approves Remote Control for this account, and the home folder it serves
+  // when no folder is chosen.
   rcConsent?: boolean;
   desktop?: { available: boolean; reason?: string };
   usage?: UsageReading;
@@ -164,14 +170,13 @@ export class Supervisor {
           ...row,
           ...(row.tool === 'claude' &&
             !row.rcProjects && {
-              rcProjects: projectFolders(
-                row,
-                this.lastHostFolder ?? join(this.ctx.paths.config, 'host'),
-              ).map((p) => ({
-                ...p,
-                state:
-                  row.server.state === 'starting' ? ('starting' as const) : ('stopped' as const),
-              })),
+              rcProjects: projectFolders(row, this.lastHostFolder ?? this.ctx.paths.home).map(
+                (p) => ({
+                  ...p,
+                  state:
+                    row.server.state === 'starting' ? ('starting' as const) : ('stopped' as const),
+                }),
+              ),
             }),
           usage,
           ...(c && {
@@ -580,13 +585,13 @@ export class Supervisor {
       if (account.tool === 'claude') {
         this.ctx.signal.throwIfAborted();
         // Without consent Claude would stop at its first-run question, so start nothing.
-        const rcConsent = await hasRemoteControlConsent(this.ctx, account);
+        const rcConsent = await remoteControlReady(this.ctx, account);
         const rcProjects = (
           await reconcileClaudeWorkers(
             this.lifecycle,
             account,
             hostFolder,
-            rcConsent,
+            await hasRemoteControlConsent(this.ctx, account),
             () => {
               this.ctx.signal.throwIfAborted();
               if (this.stopping) throw new Error('The Dojo daemon is stopping.');

@@ -122,11 +122,14 @@ account, such as `work`, or `main` for the default account. If you sign in with 
 Each Claude account keeps its own user-level MCP servers. To add one to another account, run
 `claude mcp add` through `dojo exec`, such as `dojo exec work -- claude mcp add --scope user …`.
 
+Until you choose a folder, Remote Control serves your home folder, and its sessions can edit any
+file there. To serve another folder, run `dojo rc set-primary <folder>`.
+
 `dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
-`session`), `--name` for the server's sessions and `--capacity` for the most sessions at once. A
-running server keeps its settings until it restarts, and `dojo rc list` shows the new ones as
-pending. Several logins can serve the same folder, and each gets its own sessions back after a
-restart.
+`session`), `--name` for the server's sessions and `--capacity` for the most sessions at once.
+`worktree` needs a folder in a git repository. A running server keeps its settings until it
+restarts, and `dojo rc list` shows the new ones as pending. Several logins can serve the same
+folder, and each gets its own sessions back after a restart.
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.
