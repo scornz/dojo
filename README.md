@@ -9,12 +9,13 @@
   <a href="https://github.com/scornz/dojo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/scornz/dojo/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="#install"><img alt="Platforms: macOS and Linux" src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux-lightgrey"></a>
+  <a href="https://x.com/mikescornz"><img alt="X: @mikescornz" src="https://img.shields.io/badge/@mikescornz-000000?logo=x&logoColor=white"></a>
 </p>
 
 <p align="center">
   <a href="#about">About</a> ·
-  <a href="#features">Features</a> ·
   <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#themes">Themes</a> ·
   <a href="#license">License</a>
@@ -26,35 +27,31 @@ dojo puts your Claude Code and Codex accounts in one place. Keep several logins 
 how much of each one's limits you've used, and continue a Claude conversation on any account. It
 works on your own computer and on machines you reach over SSH.
 
-## Features
-
-- **Accounts.** Add more Claude or Codex logins to a machine, each shown by its email. Your existing
-  login is the default account. Added Claude accounts share its settings, skills and plugins.
-- **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
-  Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
-- **Sessions.** List your conversations, and continue a Claude conversation on another account.
-- **Hosts.** Add machines over SSH. dojo installs itself there if needed.
-- **Remote Control.** Turn it on for each Claude account and choose which project folders it serves.
-- **Open.** Open a terminal signed in to one account, or the Claude or Codex desktop app on a Mac.
-
 ## Install
 
-dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64). Install it with one of:
+dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64). Each machine also needs the
+Claude Code or Codex CLI for the accounts you add there.
+
+**Homebrew.** Recommended on macOS and Linux.
 
 ```sh
 brew install scornz/tap/dojo
-npm install -g @scornz/dojo
+```
+
+**Install script.** Recommended on machines without Homebrew, such as servers.
+
+```sh
 curl -fsSL https://github.com/scornz/dojo/releases/latest/download/install.sh | sh
 ```
 
-Each machine also needs the Claude Code or Codex CLI for the accounts you add there.
+**npm.** An alternative if you prefer npm. It needs Node.
+
+```sh
+npm install -g @scornz/dojo
+```
 
 dojo keeps itself up to date. To stop that, turn off **Settings → Automatic updates**, or set
 `automatic = false` under `[updates]` in `~/.dojo/config.toml`. Run `dojo update` to update by hand.
-
-To remove dojo from a machine, run `dojo uninstall`. It keeps `~/.dojo`, which holds your settings
-and the sign-ins for accounts you added; delete that folder to remove those too. If you installed
-dojo with Homebrew or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
 
 ### Run the daemon yourself
 
@@ -79,6 +76,23 @@ tmux new -s dojo 'while :; do dojo daemon run; sleep 1; done'
 When dojo updates itself, the daemon exits and the loop starts the new version, which keeps the
 running servers. dojo never starts the daemon in this mode; it tells you when it isn't running. To
 set up a new host the same way, run `DOJO_DAEMON_MODE=manual dojo host add <alias>`.
+
+### Uninstall
+
+Run `dojo uninstall` on each machine. It keeps `~/.dojo`, which holds your settings and the sign-ins
+for accounts you added; delete that folder to remove those too. If you installed dojo with Homebrew
+or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
+
+## Features
+
+- **Accounts.** Add more Claude or Codex logins to a machine, each shown by its email. Your existing
+  login is the default account. Added Claude accounts share its settings, skills and plugins.
+- **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
+  Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
+- **Sessions.** List your conversations, and continue a Claude conversation on another account.
+- **Hosts.** Add machines over SSH. dojo installs itself there if needed.
+- **Remote Control.** Turn it on for each Claude account and choose which project folders it serves.
+- **Open.** Open a terminal signed in to one account, or the Claude or Codex desktop app on a Mac.
 
 ## Usage
 
@@ -108,11 +122,14 @@ account, such as `work`, or `main` for the default account. If you sign in with 
 Each Claude account keeps its own user-level MCP servers. To add one to another account, run
 `claude mcp add` through `dojo exec`, such as `dojo exec work -- claude mcp add --scope user …`.
 
+Until you choose a folder, Remote Control serves your home folder, and its sessions can edit any
+file there. To serve another folder, run `dojo rc set-primary <folder>`.
+
 `dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
 `session`), `--name` to name the server's sessions in place of the machine's hostname, and
-`--capacity` for the most sessions at once. A running server keeps its settings until it restarts,
-and `dojo rc list` shows the new ones as pending. Several logins can serve the same folder, and each
-gets its own sessions back after a restart.
+`--capacity` for the most sessions at once. `worktree` needs a folder in a git repository. A running
+server keeps its settings until it restarts, and `dojo rc list` shows the new ones as pending.
+Several logins can serve the same folder, and each gets its own sessions back after a restart.
 
 Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
 rest.

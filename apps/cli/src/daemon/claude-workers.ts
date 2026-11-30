@@ -10,9 +10,10 @@ import {
   projectFolders,
   remoteControlApproval,
   remoteControlArgs,
+  servesHome,
   type ProjectStatus,
 } from './claude-projects.ts';
-import { startClaude } from './providers.ts';
+import { isClaudeProjectTrusted, startClaude } from './providers.ts';
 import {
   forgetResume,
   keepRecord,
@@ -339,7 +340,11 @@ export async function reconcileClaudeWorkers(
             projectDirectory: directory,
           });
       } else {
-        if (!start) {
+        // Without approval, the account and the home folder it serves by default wait as stopped.
+        if (
+          !start ||
+          (target.primary && servesHome(a) && !(await isClaudeProjectTrusted(c, a, target.folder)))
+        ) {
           rows.push({ ...target, state: 'stopped' });
           continue;
         }

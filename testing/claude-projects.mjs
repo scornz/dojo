@@ -20,7 +20,7 @@ const exec = promisify(execFile),
 const home = await realpath(await mkdtemp('/tmp/dojo-projects-')),
   config = join(home, '.dojo'),
   bin = join(home, '.local/bin');
-const defaultDir = join(config, 'host'),
+const defaultDir = home,
   extra = join(home, "Client's repo"),
   next = join(home, 'next project'),
   alias = join(home, 'linked project');
@@ -81,7 +81,13 @@ try {
   await identity('main');
   await identity('work');
   for (const file of [join(home, '.claude.json'), join(profiles.work, '.claude.json')])
-    await writeFile(file, JSON.stringify({ remoteDialogSeen: true }));
+    await writeFile(
+      file,
+      JSON.stringify({
+        remoteDialogSeen: true,
+        projects: { [home]: { hasTrustDialogAccepted: true } },
+      }),
+    );
   await run('daemon', 'start');
   const original = await until(async () => {
     const s = await rows();
