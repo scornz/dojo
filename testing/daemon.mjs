@@ -79,6 +79,7 @@ async function configure(accounts) {
       );
     toml +=
       '\n[[accounts]]\ntool = "' + a.tool + '"\nname = "' + a.name + '"\nemail = "' + email + '"\n';
+    if (a.name === 'main') toml += 'registered = true\n';
   }
   await writeFile(join(config, 'config.toml'), toml);
 }
