@@ -58,10 +58,10 @@ async function serviceLock(context: Context): Promise<() => Promise<void>> {
 }
 
 function serviceEnv(context: Context): Record<string, string> {
-  return {
-    HOME: context.paths.home,
-    PATH: context.env.PATH ?? '/usr/bin:/bin',
-  };
+  // Each dojo process adds its folders to PATH again. Drop repeats so the daemon a service runs
+  // writes the same unit.
+  const path = new Set((context.env.PATH ?? '/usr/bin:/bin').split(':'));
+  return { HOME: context.paths.home, PATH: [...path].join(':') };
 }
 
 function plistString(value: string): string {
@@ -105,6 +105,9 @@ export function systemdUnit(context: Context): string {
     ...Object.entries(serviceEnv(context)).map(
       ([key, value]) => `Environment=${systemdString(`${key}=${value}`)}`,
     ),
+    // systemd signals only the daemon. Servers an update leaves running wait for the next daemon,
+    // and the daemon stops them itself when the service stops.
+    'KillMode=process',
     'Restart=always',
     'RestartSec=2',
     'UMask=0077',
@@ -112,6 +115,22 @@ export function systemdUnit(context: Context): string {
     'WantedBy=default.target',
     '',
   ].join('\n');
+}
+
+// An automatic update replaces only the binary, so the daemon it starts brings the systemd unit
+// up to date. A reload applies it without restarting the daemon or its servers.
+export async function refreshUnit(context: Context): Promise<void> {
+  if ((await installedBackend(context)) !== 'systemd') return;
+  const path = unitPath(context);
+  const unit = systemdUnit(context);
+  const existing = await readManagedFile(path);
+  if (!existing || existing.text === unit) return;
+  await writeManagedFile(path, unit, 0o644);
+  await requireServiceCommand(
+    context,
+    ['systemctl', '--user', 'daemon-reload'],
+    'reload user units',
+  );
 }
 
 async function serviceResult(context: Context, argv: string[]) {

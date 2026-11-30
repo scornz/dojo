@@ -5,6 +5,7 @@ import { daemonRequest, daemonStatus, ensureDaemon, runDaemon } from '../daemon/
 import {
   daemonMode,
   installDaemon,
+  refreshUnit,
   startInstalledDaemon,
   stopInstalledDaemon,
   type DaemonMode,
@@ -50,7 +51,12 @@ export function registerDaemon(program: Command, context: Context): void {
   daemon
     .command('run')
     .description('Run the daemon in this terminal')
-    .action(async () => runDaemon(context));
+    .action(async () => {
+      await refreshUnit(context).catch(() =>
+        context.stderr('Dojo could not update its systemd unit.'),
+      );
+      await runDaemon(context);
+    });
   daemon
     .command('reconcile')
     .description('Recheck account identities and servers')
