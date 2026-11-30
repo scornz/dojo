@@ -4,7 +4,8 @@
 # approve it. It publishes the draft, and the npm job publishes the same binaries to npm. AGENTS.md
 # has the steps.
 #
-# npm trusts this file, by its name, to publish the packages, so keep the name.
+# npm trusts this file, by its name and the `npm` environment, to publish the packages, so keep the
+# name. Only v* tags can deploy to that environment, so a branch's copy of this file can't publish.
 name: release
 on:
   push:
@@ -74,6 +75,7 @@ jobs:
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: npm
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance
