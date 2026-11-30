@@ -81,7 +81,7 @@ fi
     const email = tool + '@example.invalid';
     await mkdir(join(home, '.' + tool), { recursive: true });
     await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
-    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\n`;
+    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\nregistered = true\n`;
   }
   // Claude already approved Remote Control in the home folder.
   await writeFile(

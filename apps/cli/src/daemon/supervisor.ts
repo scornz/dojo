@@ -23,7 +23,7 @@ import {
   readReceipt,
   type UsageCollection,
 } from '../usage/collector.ts';
-import { readdir, rm, realpath } from 'node:fs/promises';
+import { readdir, rm, realpath, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import {
@@ -738,7 +738,11 @@ export class Supervisor {
     for (const tool of await unseenDefaults(this.ctx)) {
       if (!force && Date.now() < (this.looked.get(tool) ?? 0)) continue;
       this.looked.set(tool, Date.now() + 60_000);
-      const email = await readAccountIdentity(this.ctx, { tool, name: 'main' }).catch(() => {
+      const main: Account = { tool, name: 'main' };
+      // Codex keeps its login in auth.json. Without one, asking codex would only say signed out.
+      const login = join(accountPaths(this.ctx, main).config, 'auth.json');
+      if (tool === 'codex' && !(await stat(login).catch(() => undefined))) continue;
+      const email = await readAccountIdentity(this.ctx, main).catch(() => {
         this.ctx.signal.throwIfAborted();
       });
       if (email) await registerDefault(this.ctx, tool, true);

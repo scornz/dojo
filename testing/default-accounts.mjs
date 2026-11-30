@@ -45,10 +45,15 @@ async function machine(name) {
         { mode: 0o755 },
       );
     },
+    // Codex keeps its login in auth.json.
+    login: (tool) => join(profile(tool), tool === 'codex' ? 'auth.json' : 'fixture-account.json'),
     async signIn(tool) {
       await mkdir(profile(tool), { recursive: true });
-      const email = tool + '-main@example.invalid';
-      await writeFile(join(profile(tool), 'fixture-account.json'), JSON.stringify({ email }));
+      const account = { email: tool + '-main@example.invalid' };
+      await writeFile(
+        m.login(tool),
+        JSON.stringify(tool === 'codex' ? { fixtureAccount: account } : account),
+      );
       if (tool === 'claude')
         await writeFile(
           join(home, '.claude.json'),
@@ -58,7 +63,28 @@ async function machine(name) {
           }),
         );
     },
-    signOut: (tool) => rm(join(profile(tool), 'fixture-account.json')),
+    async signOut(tool) {
+      await rm(m.login(tool));
+      await rm(join(profile(tool), 'fixture-account.json'), { force: true });
+    },
+    // Signs in a new account with dojo add.
+    async add(tool, email) {
+      await writeFile(join(home, 'fixture-next-login.json'), JSON.stringify({ email }));
+      const added = await inTerminal(native, env, ['add', tool, '--no-pair']);
+      await rm(join(home, 'fixture-next-login.json'));
+      assert.equal(added.code, 0, added.out);
+    },
+    // dojo names the default account it does not track, and how to track it.
+    async untracked(tool) {
+      const Tool = tool[0].toUpperCase() + tool.slice(1);
+      await assert.rejects(text('exec', 'main', '--tool', tool, '--', 'true'), (error) => {
+        assert.equal(
+          error.stderr.trim(),
+          `dojo: Dojo does not track the default ${Tool} account on this machine. Run dojo login ${tool} to track it.`,
+        );
+        return true;
+      });
+    },
     // The default account's entry in config.toml.
     async registered(tool) {
       const config = await readFile(join(home, '.dojo', 'config.toml'), 'utf8');
@@ -111,39 +137,48 @@ async function machine(name) {
   return m;
 }
 
+// The default account's row. Rows follow the order the daemon first saw each account.
+const main = (shown) => shown.rows.find((r) => r.name === 'main');
 const running = (tool) => (s) =>
   s.accounts.some((a) => a.tool === tool && a.name === 'main' && a.server.state === 'running');
 
 // Claude is signed in. Codex is installed but never signed in.
-const a = await machine('claude-only');
+const a = await machine('claude');
 try {
   await a.install('claude');
   await a.install('codex');
   await a.signIn('claude');
+  // Codex would answer signed in if asked, but has no auth.json, so dojo does not ask.
+  await mkdir(join(a.home, '.codex'));
+  await writeFile(
+    join(a.home, '.codex', 'fixture-account.json'),
+    JSON.stringify({ email: 'codex-main@example.invalid' }),
+  );
   await a.run('daemon', 'start');
   await a.wait(running('claude'));
   await a.silent('codex');
   assert.equal(await a.registered('claude'), 'true');
   assert.equal(await a.registered('codex'), undefined);
+  await a.untracked('codex');
   console.log('PASS a Codex login never signed in shows no warnings and starts no server');
 
   await a.signIn('codex');
   const seen = await a.shown('codex');
-  assert.equal(seen.rows[0]?.server.state, 'running');
+  assert.equal(main(seen)?.server.state, 'running');
   assert.deepEqual(seen.servers, ['codex.main.json']);
   assert.equal(await a.registered('codex'), 'true');
   console.log('PASS dojo tracks a default login once it sees it signed in');
 
   await a.signOut('codex');
   const out = await a.shown('codex');
-  assert.equal(out.rows[0]?.server.state, 'signed_out');
+  assert.equal(main(out)?.server.state, 'signed_out');
   assert.match(out.table, /^! The default account is signed out\. Run dojo login codex\.$/m);
   console.log('PASS a tracked default login that signs out shows a warning');
 
   await a.signIn('codex');
-  assert.equal((await a.shown('codex')).rows[0]?.server.state, 'running');
+  assert.equal(main(await a.shown('codex'))?.server.state, 'running');
   assert.match(await a.text('remove', 'codex', 'main'), /Codex stays signed in\./);
-  assert.ok(existsSync(join(a.home, '.codex', 'fixture-account.json')));
+  assert.ok(existsSync(a.login('codex')));
   assert.equal(await a.registered('codex'), 'false');
   await a.silent('codex');
   await a.run('daemon', 'stop');
@@ -152,17 +187,28 @@ try {
   await a.silent('codex');
   console.log('PASS removing a signed-in default login silences it, also after a daemon restart');
 
+  await a.add('codex', 'codex-work@example.invalid');
+  const work = await a.shown('codex');
+  assert.deepEqual(
+    work.rows.map((r) => [r.name, r.email]),
+    [['account-2', 'codex-work@example.invalid']],
+  );
+  assert.doesNotMatch(work.table, /signed out|^! /m);
+  assert.equal(await a.registered('codex'), 'false');
+  await a.untracked('codex');
+  console.log('PASS dojo add leaves a removed default login removed');
+
   const login = await inTerminal(native, a.env, ['login', 'codex', '--no-pair']);
   assert.equal(login.code, 0, login.out);
   assert.equal(await a.registered('codex'), 'true');
-  assert.equal((await a.shown('codex')).rows[0]?.server.state, 'running');
+  assert.equal(main(await a.shown('codex'))?.server.state, 'running');
   console.log('PASS dojo login tracks a removed default login again');
 } finally {
   await a.close();
 }
 
 // Codex is signed in. The Claude CLI is not installed.
-const b = await machine('codex-only');
+const b = await machine('codex');
 try {
   await b.install('codex');
   await b.signIn('codex');
@@ -172,19 +218,16 @@ try {
   console.log('PASS a missing Claude CLI shows no warnings and starts no Remote Control');
 
   await b.install('claude');
-  await writeFile(
-    join(b.home, 'fixture-next-login.json'),
-    JSON.stringify({ email: 'claude-work@example.invalid' }),
-  );
-  const added = await inTerminal(native, b.env, ['add', 'claude']);
-  assert.equal(added.code, 0, added.out);
+  await b.add('claude', 'claude-work@example.invalid');
   const shown = await b.shown('claude');
-  assert.deepEqual(shown.rows.map((r) => [r.name === 'main', r.email]).sort(), [
-    [false, 'claude-work@example.invalid'],
-    [true, undefined],
-  ]);
-  assert.match(shown.table, /^! The default account is signed out\. Run dojo login claude\.$/m);
-  console.log('PASS dojo add tracks the default login of that tool, with its warnings');
+  assert.deepEqual(
+    shown.rows.map((r) => [r.name, r.email]),
+    [['account-2', 'claude-work@example.invalid']],
+  );
+  assert.doesNotMatch(shown.table, /signed out|^! /m);
+  assert.equal(await b.registered('claude'), undefined);
+  await b.untracked('claude');
+  console.log('PASS dojo add leaves a default login it has not seen untracked and silent');
 } finally {
   await b.close();
 }

@@ -60,7 +60,7 @@ try {
   for (const tool of ['claude', 'codex']) {
     const email = tool + '@example.invalid';
     await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
-    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\n`;
+    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\nregistered = true\n`;
   }
   // The main Claude account already approved Remote Control in the home folder.
   await writeFile(

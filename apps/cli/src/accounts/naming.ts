@@ -53,6 +53,15 @@ export function matchAccount<T extends Named>(
 export async function findAccount(context: Context, query: string, tool?: Tool): Promise<Account> {
   const { accounts } = await readConfig(context);
   const wanted = query.trim().toLowerCase();
+  if (
+    ['main', 'default'].includes(wanted) &&
+    !accounts.some((a) => a.name === 'main' && (!tool || a.tool === tool))
+  )
+    throw new NoAccount(
+      tool
+        ? `Dojo does not track the default ${provider(tool)} account on this machine. Run dojo login ${tool} to track it.`
+        : 'Dojo does not track a default account on this machine. Run dojo login claude or dojo login codex to track one.',
+    );
   const exact =
     ['main', 'default'].includes(wanted) ||
     accounts.some(
