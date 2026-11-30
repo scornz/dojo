@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import {
-  appendFile,
   copyFile,
   mkdir,
   mkdtemp,
@@ -131,9 +130,10 @@ exec env -i HOME="$FIXTURE_PEER" PATH="$FIXTURE_TOOLS:/usr/bin:/bin" SERVICE_CAL
   console.log('PASS a manual install saves the mode, adds no service and starts no daemon');
 
   // An account from an older dojo, signed in again.
-  await appendFile(
+  await writeFile(
     config,
-    '\n[[accounts]]\ntool = "claude"\nname = "work"\nemail = "claude-work@example.invalid"\n',
+    (await readFile(config, 'utf8')).replace('accounts = []\n', '') +
+      '\n[[accounts]]\ntool = "claude"\nname = "work"\nemail = "claude-work@example.invalid"\n',
   );
   const signedIn = await inTerminal(native, env, ['--json', 'login', 'claude', 'work']);
   assert.equal(signedIn.code, 0, signedIn.out);

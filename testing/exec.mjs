@@ -26,7 +26,8 @@ try {
     `hostFolder = ${JSON.stringify(join(config, 'host'))}\n\n` +
       ['claude', 'codex']
         .map(
-          (tool) => `[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "me@example.invalid"\n`,
+          (tool) =>
+            `[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "me@example.invalid"\nregistered = true\n`,
         )
         .join('\n') +
       '\n[[accounts]]\ntool = "claude"\nname = "work"\nemail = "me@work.example.invalid"\n',

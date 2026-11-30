@@ -185,7 +185,7 @@ try {
   await mkdir(join(home, '.dojo'));
   await writeFile(
     join(home, '.dojo/config.toml'),
-    'hostFolder="/tmp"\n[[accounts]]\ntool="claude"\nname="main"\n',
+    'hostFolder="/tmp"\n[[accounts]]\ntool="claude"\nname="main"\nregistered=true\n',
   );
   const id = '25b54165-7e20-4871-a3b3-d354715dd24e';
   await writeFile(

@@ -79,6 +79,7 @@ async function configure(accounts) {
       );
     toml +=
       '\n[[accounts]]\ntool = "' + a.tool + '"\nname = "' + a.name + '"\nemail = "' + email + '"\n';
+    if (a.name === 'main') toml += 'registered = true\n';
   }
   await writeFile(join(config, 'config.toml'), toml);
 }
@@ -416,6 +417,7 @@ for (const [program, args] of [
   [process.execPath, ['testing/claude-projects.mjs', native]],
   [process.execPath, ['testing/rc-consent.mjs', native]],
   [process.execPath, ['testing/manual-daemon.mjs', native]],
+  [process.execPath, ['testing/default-accounts.mjs', native]],
   [process.execPath, ['testing/daemon-update.mjs', native]],
   [process.execPath, ['testing/rc-settings.mjs', native]],
   [process.execPath, ['testing/rc-resume.mjs', native]],

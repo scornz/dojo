@@ -4,7 +4,7 @@ import { access, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
-import { adoptMain, editConfig, readConfig } from '../accounts/config.ts';
+import { editConfig, prepareConfig, readConfig } from '../accounts/config.ts';
 import { prepareProfile, profileExists } from '../accounts/layout.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
@@ -334,7 +334,8 @@ export async function prepareInstalledAccounts(
   newExecutable = true,
 ): Promise<void> {
   const firstInstall = newExecutable && !(await readManagedFile(installedMarker(context)));
-  const { accounts } = await adoptMain(context, firstInstall);
+  await prepareConfig(context, firstInstall);
+  const { accounts } = await readConfig(context);
   // Accounts added by an older dojo also share what it shares now, such as plugins.
   for (const account of accounts)
     if (account.name !== 'main' && (await profileExists(context, account)))

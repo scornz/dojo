@@ -46,7 +46,6 @@ export async function verifyAccountChanges({ home, config, run, account, native,
   assert.equal(first.accessExpiresAt, process.platform === 'linux' ? access : undefined);
   assert.equal(first.refreshExpiresAt, process.platform === 'linux' ? refresh : undefined);
   assert.ok(!JSON.stringify(first).includes(decoy));
-  await assert.rejects(run('remove', 'claude', 'main'), /cannot be removed/);
   await verifyEmailAccounts({ home, config, run, native, env });
   if (process.platform === 'linux') {
     await writeFile(

@@ -26,7 +26,15 @@ import {
 import { readdir, rm, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
-import { accountPaths, accountSchema, readConfig, type Account } from '../accounts/config.ts';
+import {
+  accountPaths,
+  accountSchema,
+  readConfig,
+  registerDefault,
+  unseenDefaults,
+  type Account,
+  type Tool,
+} from '../accounts/config.ts';
 import { ClaudeRefresh, expiryWarning } from '../accounts/expiry.ts';
 import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { ProfileMismatch, readAccountIdentity, readClaudeLogin } from '../accounts/identity.ts';
@@ -129,6 +137,7 @@ export class Supervisor {
   private readonly rows = new Map<string, AccountStatus>();
   private readonly paused = new Set<string>();
   private readonly next = new Map<string, number>();
+  private readonly looked = new Map<Tool, number>();
   private pending = Promise.resolve();
   private updatedAt = new Date().toISOString();
   constructor(
@@ -723,10 +732,24 @@ export class Supervisor {
     );
   }
 
+  // A default account dojo has not seen yet is tracked once it is signed in. Until then dojo
+  // starts nothing for it and reports nothing about it, not even a missing CLI.
+  private async lookForDefaults(force: boolean): Promise<void> {
+    for (const tool of await unseenDefaults(this.ctx)) {
+      if (!force && Date.now() < (this.looked.get(tool) ?? 0)) continue;
+      this.looked.set(tool, Date.now() + 60_000);
+      const email = await readAccountIdentity(this.ctx, { tool, name: 'main' }).catch(() => {
+        this.ctx.signal.throwIfAborted();
+      });
+      if (email) await registerDefault(this.ctx, tool, true);
+    }
+  }
+
   reconcile(force = false, resume?: Account): Promise<void> {
     return this.enqueue(async () => {
       if (this.stopping) return;
       if (resume) this.paused.delete(key(resume));
+      await this.lookForDefaults(force);
       const config = await readConfig(this.ctx);
       this.lastHostFolder = config.hostFolder;
       this.sharedFolders = sharedFolders(
