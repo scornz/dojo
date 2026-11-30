@@ -73,8 +73,9 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
   they publish.
 - This file holds the rules for working in the repo. `CLAUDE.md` only points here. New docs go in
   one of these two files, not in new ones.
-- When you change a command, flag, setting or install step, update `README.md` in the same PR. Check
-  every command it shows against `dojo <command> --help`.
+- Keep `README.md` short and put option details in `--help`. In a PR, fix only README lines that
+  became wrong, and add to it only for a major new feature, in one line at most. Check every command
+  it shows against `dojo <command> --help`.
 - Write rules here, not the current state: no file trees and no lists of modules.
 
 ## Releases

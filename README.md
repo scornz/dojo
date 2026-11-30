@@ -18,6 +18,7 @@
   <a href="#features">Features</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#themes">Themes</a> ·
+  <a href="#uninstall">Uninstall</a> ·
   <a href="#license">License</a>
 </p>
 
@@ -29,8 +30,7 @@ works on your own computer and on machines you reach over SSH.
 
 ## Install
 
-dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64). Each machine also needs the
-Claude Code or Codex CLI for the accounts you add there.
+dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64).
 
 **Homebrew.** Recommended on macOS and Linux.
 
@@ -50,45 +50,13 @@ curl -fsSL https://github.com/scornz/dojo/releases/latest/download/install.sh | 
 npm install -g @scornz/dojo
 ```
 
-dojo keeps itself up to date. To stop that, turn off **Settings → Automatic updates**, or set
-`automatic = false` under `[updates]` in `~/.dojo/config.toml`. Run `dojo update` to update by hand.
-
-### Run the daemon yourself
-
-dojo's daemon keeps each account's Remote Control and Codex servers running. dojo starts it for you:
-as a LaunchAgent on macOS, and as a systemd user service or from your shell startup files on Linux.
-To run it yourself instead, so `claude` gets your terminal's environment and the macOS permissions
-you gave that terminal, install with:
-
-```sh
-curl -fsSL https://github.com/scornz/dojo/releases/latest/download/install.sh | sh -s -- --manual-daemon
-```
-
-With Homebrew or npm, set `DOJO_DAEMON_MODE=manual` the first time you run `dojo`. If dojo is
-already installed, run `dojo daemon mode manual`, and `dojo daemon mode service` to switch back.
-
-Then keep the daemon running in a terminal, for example in tmux:
-
-```sh
-tmux new -s dojo 'while :; do dojo daemon run; sleep 1; done'
-```
-
-When dojo updates itself, the daemon exits and the loop starts the new version, which keeps the
-running servers. dojo never starts the daemon in this mode; it tells you when it isn't running. To
-set up a new host the same way, run `DOJO_DAEMON_MODE=manual dojo host add <alias>`.
-
-### Uninstall
-
-Run `dojo uninstall` on each machine. It keeps `~/.dojo`, which holds your settings and the sign-ins
-for accounts you added; delete that folder to remove those too. If you installed dojo with Homebrew
-or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
+Each machine also needs the Claude Code or Codex CLI. dojo keeps itself up to date; to stop that,
+turn off **Settings → Automatic updates**.
 
 ## Features
 
-- **Accounts.** Add more Claude or Codex logins to a machine, each shown by its email. Your existing
-  login is the default account. Added Claude accounts share its settings, skills and plugins.
+- **Accounts.** Add more Claude or Codex logins to a machine. Your existing login is the default.
 - **Usage.** See how much of each account's limits you've used, as Claude or Codex last reported it.
-  Readings older than 15 minutes are marked old. Claude usage needs Claude Code 2.1.330 or later.
 - **Sessions.** List your conversations, and continue a Claude conversation on another account.
 - **Hosts.** Add machines over SSH. dojo installs itself there if needed.
 - **Remote Control.** Turn it on for each Claude account and choose which project folders it serves.
@@ -96,50 +64,22 @@ or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
 
 ## Usage
 
-Run `dojo` to open the dashboard. The first time, a short guide walks you through setup. You can
-replay it from **Settings → Get started**.
+Run `dojo` to open the dashboard. The first time, a short guide walks you through setup.
 
 ```sh
-dojo add claude                             # add a Claude account and sign in to it
-dojo add codex                              # add a Codex account and sign in to it
-dojo login claude                           # sign in the default Claude account again
-dojo login claude you@work.example          # sign in another Claude account again
-dojo status --all                           # usage on every machine
-dojo session list                           # list conversations
-dojo session continue <id> --account work   # continue a Claude conversation on you@work.example
-dojo open work terminal                     # open a shell signed in as you@work.example
-dojo exec work -- claude mcp list           # run one command as you@work.example
-dojo host add devbox                        # add a machine by its SSH alias
-dojo rc enable --account work               # turn on Remote Control for you@work.example
-dojo rc add ~/code/web --account work       # serve a folder through Remote Control
-dojo rc set ~/code/web --account work --spawn worktree  # start each new session in a git worktree
+dojo add claude                              # add a Claude login
+dojo add codex                               # add a Codex login
+dojo status --all                            # usage on every machine
+dojo session list                            # list conversations
+dojo session continue <id> --account work    # continue a conversation on another account
+dojo open work terminal                      # open a shell signed in to an account
+dojo host add devbox                         # add a machine by its SSH alias
+dojo rc add ~/code/web --account work        # serve a folder through Remote Control
 ```
 
-Wherever a command takes an account, give its email, any part of the email that matches only one
-account, such as `work`, or `main` for the default account. If you sign in with a different email,
-`dojo login` keeps the account's own sign-in. For the default account, it asks first.
-
-Each Claude account keeps its own user-level MCP servers. To add one to another account, run
-`claude mcp add` through `dojo exec`, such as `dojo exec work -- claude mcp add --scope user …`.
-
-Until you choose a folder, Remote Control serves your home folder, and its sessions can edit any
-file there. To serve another folder, run `dojo rc set-primary <folder>`.
-
-`dojo rc set-primary`, `dojo rc add` and `dojo rc set` take `--spawn` (`same-dir`, `worktree` or
-`session`), `--name` to name the server's sessions in place of the machine's hostname, and
-`--capacity` for the most sessions at once. `worktree` needs a folder in a git repository. A running
-server keeps its settings until it restarts, and `dojo rc list` shows the new ones as pending.
-Several logins can serve the same folder, and each gets its own sessions back after a restart.
-
-Many commands take `--host <alias>` to run on another machine. Run `dojo <command> --help` for the
-rest.
-
-dojo keeps one SSH connection open to each host and reuses it, so only the first command waits for
-SSH to connect. The connection closes 10 minutes after its last use.
-
-If a host asks for a password, a one-time code or a key passphrase that isn't in ssh-agent, dojo
-asks for it once in your terminal when you add the host. After the connection closes, the host shows
-as needing sign-in. Choose **Reconnect** on it in the dashboard, or run `dojo host connect <alias>`.
+Wherever a command takes an account, use its email or any part of it that matches one account, such
+as `work`. Many commands take `--host <alias>` to run on another machine. Run
+`dojo <command> --help` for the rest.
 
 ## Themes
 
@@ -162,6 +102,11 @@ The default theme uses colors from
 [Monokai Pro (CE) for Zed](https://github.com/monokai-pro/zed/blob/master/themes/monokai-pro-ce.json)
 by Erik Brüggemann, under the
 [MIT license](https://github.com/monokai-pro/zed/blob/master/LICENSE.md).
+
+## Uninstall
+
+Run `dojo uninstall`. It keeps `~/.dojo`, which holds your settings and added sign-ins. With
+Homebrew or npm, also run `brew uninstall dojo` or `npm rm -g @scornz/dojo`.
 
 ## License
 

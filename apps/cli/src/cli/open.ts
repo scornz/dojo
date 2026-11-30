@@ -37,6 +37,7 @@ export function registerOpen(program: Command, context: Context): void {
   program
     .command('exec <account> <command...>')
     .description('Run one command as an account, such as claude mcp add')
+    .addHelpText('after', '\nPut -- before the command, as in dojo exec work -- claude mcp list')
     .addOption(toolOption())
     .addOption(hostOption())
     .action(
