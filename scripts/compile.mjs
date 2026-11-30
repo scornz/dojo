@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { signMac } from './mac-signature.mjs';
 
 const cliPackage = JSON.parse(readFileSync('apps/cli/package.json', 'utf8'));
 const version = process.env.DOJO_BUILD_VERSION ?? cliPackage.version;
@@ -68,4 +69,5 @@ for (const target of targets) {
   );
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
+  if (target.startsWith('darwin')) signMac(resolve(`dist/dojo-${target}`));
 }

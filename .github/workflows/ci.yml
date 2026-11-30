@@ -74,7 +74,7 @@ jobs:
     needs: build
     strategy:
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-26-intel]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-26-intel, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -87,6 +87,16 @@ jobs:
           pattern: dojo-*
           path: dist
           merge-multiple: true
+      - name: Check the Mac code signatures
+        if: runner.os == 'macOS'
+        env:
+          DOJO_NO_UPDATE: '1'
+        run: |
+          sw_vers
+          chmod +x dist/dojo-darwin-*
+          for binary in dist/dojo-darwin-*; do codesign --verify --strict --verbose=2 "$binary"; done
+          # Apple Silicon runs the Intel build under Rosetta.
+          if [ "$(uname -m)" = arm64 ]; then arch -x86_64 dist/dojo-darwin-x64 version; fi
       - name: Check all artifacts and run native installer and updater
         env:
           DOJO_NO_UPDATE: '1'

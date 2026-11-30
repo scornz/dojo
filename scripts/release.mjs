@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { checkMacSignature } from './mac-signature.mjs';
 
 const defaultRepository = readFileSync('apps/cli/src/core/releases.ts', 'utf8').match(
   /defaultReleaseRepository = '([^']+)'/,
@@ -23,6 +24,7 @@ const assets = {};
 for (const target of targets) {
   const name = `dojo-${target}`;
   const binary = readFileSync(`dist/${name}`);
+  if (target.startsWith('darwin')) checkMacSignature(binary, name);
   assets[target] = { name, sha256: digest(binary), size: binary.length };
 }
 const hostTarget = `${process.platform}-${process.arch}`;
