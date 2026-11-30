@@ -479,6 +479,9 @@ async function registeredCommand(
 
 // BatchMode leaves SSH trust with the configured alias. Only the validated remote shell can start
 // the provider phase on this connection. The dashboard ignores prompts and withholds input until then.
+// When the dashboard lets go, dojo there must stop, or it keeps the account lock. Some servers keep
+// a shared connection's session running, so sign-in gets its own. Some kill the session's own
+// process outright, so dojo runs as its child, which gets SIGHUP and cleans up.
 export async function registeredLoginSession(
   context: Context,
   value: string,
@@ -492,11 +495,19 @@ if [ ! -x ${executable} ]; then printf '%s\\n' '${marker}:missing'; exit 1; fi
 if ! ( ${currentProductGuard} ); then printf '%s\\n' '${marker}:incompatible'; exit 1; fi
 if ! { [ -t 0 ] && [ -t 1 ] && [ -t 2 ]; }; then printf '%s\\n' '${marker}:tty'; exit 1; fi
 printf '%s\\n' '${marker}:ready'
-exec ${executable} ${args.map(shellQuote).join(' ')}`;
+${executable} ${args.map(shellQuote).join(' ')}
+exit $?`;
   return {
     host,
     marker,
-    argv: ['ssh', ...(await sshOptions(context)), '-t', '--', host, `sh -c ${shellQuote(script)}`],
+    argv: [
+      'ssh',
+      ...['-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes', '-o', 'ControlPath=none'],
+      '-t',
+      '--',
+      host,
+      `sh -c ${shellQuote(script)}`,
+    ],
   };
 }
 

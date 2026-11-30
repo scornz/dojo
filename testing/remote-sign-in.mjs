@@ -12,9 +12,12 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createContext } from '../apps/cli/src/core/context.ts';
+import { registeredLoginSession } from '../apps/cli/src/hosts/remote.ts';
 import { runDashboardAction } from '../apps/cli/src/tui/actions.ts';
 
 const exec = promisify(execFile),
@@ -166,8 +169,31 @@ try {
   await writeFile(join(peer, 'unsupported-help'), '1');
   assert.match(await login(), /does not offer auth login/);
   await rm(join(peer, 'unsupported-help'));
+  const lock = join(peer, '.dojo/account-changes.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.pid, token: 'test', host: hostname() }));
+  assert.equal(
+    await login(),
+    'Another account change is in progress on selected.invalid. Retry after it finishes.',
+  );
+  await rm(lock);
   await login(true);
   assert.ok(existsSync(join(peer, 'provider-started')));
+  // Claude Code 2.1 prints a packed sign-in link.
+  await rm(join(peer, 'older-claude'));
+  await login(true);
+  // A dropped SSH session ends a sign-in, which removes its half-made account and unlocks.
+  const session = await registeredLoginSession(c, host, ['add', 'claude']);
+  const hangup = new URL('./fixtures/hangup.py', import.meta.url).pathname;
+  await exec('python3', [hangup, 'Paste code here if prompted', ...session.argv], {
+    env,
+    cwd: home,
+  });
+  for (let wait = 0; existsSync(lock) && wait < 100; wait++) await delay(100);
+  assert.ok(!existsSync(lock), 'A dropped sign-in kept the account lock');
+  assert.ok(
+    !existsSync(join(peer, '.dojo/claude/account-2')),
+    'A dropped sign-in left its account',
+  );
   const peerConfig = await readFile(join(peer, '.dojo/config.toml'), 'utf8');
   assert.ok(
     !peerConfig.includes('SYNTHETIC_DOJO_BROWSER_RETURN') &&
@@ -175,6 +201,9 @@ try {
   );
   console.log(
     'PASS configured OpenSSH policy and BatchMode, strict/changed key refusal, typed transport/peer/TTY/provider errors, pre-auth banner isolation, older optional email hint and confirmed remote sign-in via the compiled CLI.',
+  );
+  console.log(
+    'PASS remote sign-in uses its own SSH connection, accepts packed Claude links, names a host whose account lock is held, and cleans up and unlocks when its SSH session drops.',
   );
 } finally {
   if (existsSync(candidate))
