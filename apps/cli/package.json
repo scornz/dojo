@@ -1,6 +1,6 @@
 {
   "name": "@dojo/cli",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "releaseStage": "stable",
   "description": "A local launcher for Claude and Codex accounts",
   "private": true,
