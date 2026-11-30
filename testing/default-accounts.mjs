@@ -137,11 +137,13 @@ async function machine(name) {
   return m;
 }
 
+// The default account's row. Rows follow the order the daemon first saw each account.
+const main = (shown) => shown.rows.find((r) => r.name === 'main');
 const running = (tool) => (s) =>
   s.accounts.some((a) => a.tool === tool && a.name === 'main' && a.server.state === 'running');
 
 // Claude is signed in. Codex is installed but never signed in.
-const a = await machine('claude-only');
+const a = await machine('claude');
 try {
   await a.install('claude');
   await a.install('codex');
@@ -162,19 +164,19 @@ try {
 
   await a.signIn('codex');
   const seen = await a.shown('codex');
-  assert.equal(seen.rows[0]?.server.state, 'running');
+  assert.equal(main(seen)?.server.state, 'running');
   assert.deepEqual(seen.servers, ['codex.main.json']);
   assert.equal(await a.registered('codex'), 'true');
   console.log('PASS dojo tracks a default login once it sees it signed in');
 
   await a.signOut('codex');
   const out = await a.shown('codex');
-  assert.equal(out.rows[0]?.server.state, 'signed_out');
+  assert.equal(main(out)?.server.state, 'signed_out');
   assert.match(out.table, /^! The default account is signed out\. Run dojo login codex\.$/m);
   console.log('PASS a tracked default login that signs out shows a warning');
 
   await a.signIn('codex');
-  assert.equal((await a.shown('codex')).rows[0]?.server.state, 'running');
+  assert.equal(main(await a.shown('codex'))?.server.state, 'running');
   assert.match(await a.text('remove', 'codex', 'main'), /Codex stays signed in\./);
   assert.ok(existsSync(a.login('codex')));
   assert.equal(await a.registered('codex'), 'false');
@@ -199,14 +201,14 @@ try {
   const login = await inTerminal(native, a.env, ['login', 'codex', '--no-pair']);
   assert.equal(login.code, 0, login.out);
   assert.equal(await a.registered('codex'), 'true');
-  assert.equal((await a.shown('codex')).rows[0]?.server.state, 'running');
+  assert.equal(main(await a.shown('codex'))?.server.state, 'running');
   console.log('PASS dojo login tracks a removed default login again');
 } finally {
   await a.close();
 }
 
 // Codex is signed in. The Claude CLI is not installed.
-const b = await machine('codex-only');
+const b = await machine('codex');
 try {
   await b.install('codex');
   await b.signIn('codex');
