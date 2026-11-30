@@ -31,6 +31,7 @@ type Method =
   | 'account/stop'
   | 'account/restart'
   | 'shutdown'
+  | 'handover'
   | 'usage/refresh'
   | 'sessions/list'
   | `sessions/${SessionAction}`;
@@ -195,13 +196,16 @@ async function stopRecordedWorkers(context: Context): Promise<void> {
   }
 }
 
-export async function stopDaemon(context: Context): Promise<void> {
+// With handOver, the daemon exits and leaves its servers for the next daemon to adopt, as after an
+// automatic update. Then it returns false if no daemon took the request, as an older one cannot.
+export async function stopDaemon(context: Context, handOver = false): Promise<boolean> {
   const original = await readIdentity(context, daemonPaths(context).pid);
   let acknowledged = false;
   try {
-    await daemonRequest(context, 'shutdown');
+    await daemonRequest(context, handOver ? 'handover' : 'shutdown');
     acknowledged = true;
   } catch (error) {
+    if (handOver) return false;
     const code = (error as NodeJS.ErrnoException).code;
     if (!absent(error) && code !== 'ECONNRESET' && code !== 'EPIPE') throw error;
     if (original) await signalRecordedDaemon(context, original);
@@ -214,6 +218,7 @@ export async function stopDaemon(context: Context): Promise<void> {
     }
   }
   if (!acknowledged) await stopRecordedWorkers(context);
+  return true;
 }
 
 export async function runDaemon(context: Context): Promise<void> {
@@ -316,6 +321,9 @@ export async function runDaemon(context: Context): Promise<void> {
       case 'shutdown':
         await supervisor.stopAll();
         return { stopped: true };
+      // The daemon exits below and leaves its servers running, as after an update.
+      case 'handover':
+        return {};
       default:
         throw new Error('Unknown daemon request.');
     }
@@ -346,7 +354,7 @@ export async function runDaemon(context: Context): Promise<void> {
             return;
           }
           socket.end(JSON.stringify({ ok: true, result }) + '\n', () => {
-            if (msg.method === 'shutdown') done.abort();
+            if (msg.method === 'shutdown' || msg.method === 'handover') done.abort();
           });
         } catch (error) {
           if (signal.aborted) socket.destroy();

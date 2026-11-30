@@ -975,7 +975,7 @@ export class DashboardController {
             ? installed + ' is installed. Start its daemon and add this alias.'
             : (result.state === 'missing'
                 ? 'Dojo will be installed and started on this host. '
-                : 'Installing may interrupt existing Dojo connections. ') + source,
+                : '') + source,
       fields: mode === 'install' && (bundle.value || requireFolder) ? [bundle] : [],
       submit: label,
       confirm: mode !== 'connect',

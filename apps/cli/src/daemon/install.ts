@@ -8,6 +8,7 @@ import { editConfig, prepareConfig, readConfig } from '../accounts/config.ts';
 import { prepareProfile, profileExists } from '../accounts/layout.ts';
 import type { Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
+import { productId } from '../core/product.ts';
 import { daemonStatus, ensureDaemon, stopDaemon } from './control.ts';
 import { readManagedFile, writeManagedFile } from './managed-files.ts';
 import {
@@ -185,23 +186,6 @@ function unitPath(context: Context): string {
   return join(context.paths.home, '.config', 'systemd', 'user', service);
 }
 
-async function writeLaunchAgent(context: Context): Promise<void> {
-  const path = launchAgentPath(context);
-  const target = `${launchDomain()}/${label}`;
-  const current = await readManagedFile(path);
-  const agent = launchAgent(context);
-  const loaded = await serviceCommand(context, ['launchctl', 'print', target]);
-  const replace = loaded && current?.text !== agent;
-  if (replace) {
-    await requireServiceCommand(
-      context,
-      ['launchctl', 'bootout', target],
-      'unload its old launch agent',
-    );
-  }
-  await writeManagedFile(path, agent, 0o644);
-}
-
 async function stopStandalone(context: Context, backend: 'launchd' | 'systemd'): Promise<void> {
   const daemon = await readIdentity(context, daemonPaths(context).pid);
   if (!daemon) return;
@@ -315,6 +299,16 @@ export async function stopInstalledDaemon(context: Context): Promise<void> {
   }
 }
 
+// After an install replaces the binary, the daemon exits and leaves its servers for the next daemon
+// to adopt, as after an automatic update. An older daemon cannot be asked. It exits by itself once
+// it sees another version, and otherwise stops with its servers.
+export async function handOverDaemon(context: Context): Promise<void> {
+  const running = (await daemonStatus(context)).daemon;
+  if (!running || (await stopDaemon(context, true))) return;
+  if (running.product !== productId || running.version === context.version)
+    await stopInstalledDaemon(context);
+}
+
 // Stops a daemon that an installed service runs, then removes the service and the recovery hooks.
 // A daemon you started yourself keeps running.
 async function removeService(context: Context): Promise<void> {
@@ -373,21 +367,8 @@ export async function installDaemon(
         ['loginctl', 'enable-linger'],
         'enable systemd user lingering',
       );
-      const path = unitPath(context);
-      const unit = systemdUnit(context);
-      const existing = await readManagedFile(path);
-      if (
-        existing?.text !== unit &&
-        (await serviceCommand(context, ['systemctl', '--user', 'is-active', '--quiet', service]))
-      ) {
-        // Stop before replacing so a failed reload can be retried without leaving the old unit active.
-        await requireServiceCommand(
-          context,
-          ['systemctl', '--user', 'stop', service],
-          'stop its changed user unit',
-        );
-      }
-      await writeManagedFile(path, unit, 0o644);
+      // A running daemon keeps its servers. It runs the new unit from its next start.
+      await writeManagedFile(unitPath(context), systemdUnit(context), 0o644);
       await requireServiceCommand(
         context,
         ['systemctl', '--user', 'daemon-reload'],
@@ -395,7 +376,9 @@ export async function installDaemon(
       );
     }
     for (const edit of edits) await writeManagedFile(edit.path, edit.text, edit.mode);
-    if (backend === 'launchd') await writeLaunchAgent(context);
+    // A loaded agent keeps its daemon and servers. launchd reads the new file when it next loads it.
+    if (backend === 'launchd')
+      await writeManagedFile(launchAgentPath(context), launchAgent(context), 0o644);
     else if (backend === 'shell') await installRecoveryLauncher(context);
     await startBackend(context, backend);
     await writeManagedFile(installedMarker(context), backend + '\n', 0o600);

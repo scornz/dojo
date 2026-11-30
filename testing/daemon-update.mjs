@@ -1,8 +1,9 @@
-// An automatic update keeps the account servers running: the new daemon adopts them.
+// Updates keep the account servers running: the old daemon exits without stopping them and the new
+// daemon adopts them. That holds for an automatic update and for an install over a running daemon.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -31,6 +32,7 @@ const env = {
 };
 const json = async (...args) =>
   JSON.parse((await exec(native, ['--json', ...args], { env, timeout: 60_000 })).stdout);
+const cleanup = [env];
 const live = async (pid) => {
   const state = await exec('ps', ['-p', String(pid), '-o', 'stat='], { timeout: 3000 }).then(
     (r) => r.stdout.trim(),
@@ -51,6 +53,44 @@ async function service() {
   });
   children.push(child);
   return { pid: child.pid, exit: once(child, 'exit') };
+}
+// Adds a Claude and a Codex account. Claude already approved Remote Control in the home folder.
+async function prepareHome(home) {
+  await mkdir(join(home, '.dojo'), { recursive: true });
+  await mkdir(join(home, '.local', 'bin'), { recursive: true });
+  let toml = `hostFolder = ${JSON.stringify(home)}\n`;
+  for (const tool of ['claude', 'codex']) {
+    const email = tool + '@example.invalid';
+    await mkdir(join(home, '.' + tool), { recursive: true });
+    await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
+    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\nregistered = true\n`;
+  }
+  await writeFile(
+    join(home, '.claude.json'),
+    JSON.stringify({
+      remoteDialogSeen: true,
+      projects: { [home]: { hasTrustDialogAccepted: true } },
+    }),
+  );
+  // The daemons here run without DOJO_NO_UPDATE, so keep their update checks offline.
+  await writeFile(join(home, '.dojo', 'config.toml'), toml + '\n[updates]\nautomatic = false\n');
+}
+// Waits for a daemon other than `previous` to report every server running.
+async function serving(env, previous) {
+  let status;
+  for (let i = 0; i < 150; i++) {
+    status = JSON.parse(
+      (await exec(native, ['--json', 'status'], { env, timeout: 60_000 })).stdout,
+    );
+    if (
+      status.daemon &&
+      status.daemon.pid !== previous &&
+      status.accounts.every((a) => a.server.state === 'running')
+    )
+      return status;
+    await pause(200);
+  }
+  assert.fail('The servers did not start: ' + JSON.stringify(status));
 }
 
 try {
@@ -75,26 +115,8 @@ fi
 `,
     { mode: 0o755 },
   );
-  await mkdir(join(home, '.dojo'), { recursive: true });
-  let toml = `hostFolder = ${JSON.stringify(home)}\n`;
-  for (const tool of ['claude', 'codex']) {
-    const email = tool + '@example.invalid';
-    await mkdir(join(home, '.' + tool), { recursive: true });
-    await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
-    toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\nregistered = true\n`;
-  }
-  // Claude already approved Remote Control in the home folder.
-  await writeFile(
-    join(home, '.claude.json'),
-    JSON.stringify({
-      remoteDialogSeen: true,
-      projects: { [home]: { hasTrustDialogAccepted: true } },
-    }),
-  );
-  // The daemon below runs without DOJO_NO_UPDATE, so keep its update checks offline.
-  await writeFile(join(home, '.dojo', 'config.toml'), toml + '\n[updates]\nautomatic = false\n');
+  await prepareHome(home);
   // The installed command reports a new version once, as if dojo had just updated itself.
-  await mkdir(join(home, '.local', 'bin'), { recursive: true });
   await writeFile(
     installed,
     `#!/bin/sh\nif [ "$*" = version ] && [ -e ${quote(ready)} ]; then rm -f ${quote(ready)}; echo 9.9.9; exit 0; fi\nexec ${quote(native)} "$@"\n`,
@@ -175,8 +197,75 @@ fi
   await restarted.exit;
   for (const pid of Object.values(servers)) assert.equal(await live(pid), false);
   console.log('PASS dojo daemon stop still stops the servers when systemd signals only the daemon');
+
+  // install.sh and the dashboard's host install run bootstrap-install over a running daemon. This
+  // stands in for systemd and launchd: stopping the service signals only the daemon, as
+  // KillMode=process does, and starting it starts the daemon.
+  const managers = join(root, 'managers');
+  await mkdir(managers);
+  await writeFile(
+    join(managers, 'service'),
+    `#!/bin/sh
+pid=$(sed -n 's/.*"pid": *\\([0-9]*\\).*/\\1/p' "$HOME/.dojo/daemon/pid.json" 2>/dev/null)
+case "$(basename "$0") $*" in
+  'systemctl --user show --property=Version --value') [ "$FIXTURE_BACKEND" = systemd ] ;;
+  'systemctl --user show --property=MainPID --value dojo.service') echo "\${pid:-0}" ;;
+  'launchctl print '*) [ -n "$pid" ] && echo "pid = $pid" ;;
+  'systemctl --user enable --now dojo.service'|'launchctl bootstrap '*)
+    exec "$HOME/.local/bin/dojo" daemon ensure >/dev/null ;;
+  'systemctl --user disable --now dojo.service'|'launchctl bootout '*)
+    if [ -n "$pid" ]; then
+      kill -TERM "$pid"
+      while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    fi ;;
+  'systemctl --user daemon-reload'|'loginctl enable-linger'|'launchctl enable '*|'launchctl disable '*) ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  for (const tool of ['systemctl', 'launchctl', 'loginctl'])
+    await symlink(join(managers, 'service'), join(managers, tool));
+  // macOS always uses launchd. Linux uses systemd when it has it, and shell recovery otherwise.
+  for (const backend of process.platform === 'darwin' ? ['launchd'] : ['shell', 'systemd']) {
+    const home = join(root, backend);
+    const installed = join(home, '.local', 'bin', 'dojo');
+    const older = join(home, 'older');
+    const env = {
+      HOME: home,
+      PATH: [managers, tools, '/usr/bin', '/bin'].join(':'),
+      DOJO_NO_UPDATE: '1',
+      DOJO_TEST_ONLY: '1',
+      DOJO_TMUX_SOCKET: `dojo-install-${backend}-${process.pid}`,
+      FIXTURE_BACKEND: backend,
+    };
+    cleanup.push(env);
+    const dojo = (file, ...args) => exec(file, args, { env, timeout: 60_000 });
+    await prepareHome(home);
+    // Once `older` exists, the installed command tells the installer it is an older version.
+    await writeFile(
+      installed,
+      `#!/bin/sh\nif [ "$*" = '--json version' ] && [ -e ${quote(older)} ]; then echo '{"product":"dojo","version":"0.0.1"}'; exit 0; fi\nexec ${quote(native)} "$@"\n`,
+      { mode: 0o755 },
+    );
+    await dojo(installed, 'daemon', 'install');
+    const before = await serving(env);
+    await writeFile(older, '');
+    await dojo(native, 'bootstrap-install');
+    const after = await serving(env, before.daemon.pid);
+    for (const [i, account] of after.accounts.entries())
+      assert.equal(account.server.pid, before.accounts[i].server.pid, account.tool);
+    console.log(
+      `PASS an install over a running ${backend} daemon leaves its servers to the new one`,
+    );
+
+    await dojo(installed, 'daemon', 'stop');
+    for (const account of after.accounts) assert.equal(await live(account.server.pid), false);
+    console.log(`PASS dojo daemon stop still stops the servers of a ${backend} daemon`);
+  }
 } finally {
-  await exec(native, ['daemon', 'stop'], { env, timeout: 30_000 }).catch(() => {});
+  for (const env of cleanup)
+    await exec(native, ['daemon', 'stop'], { env, timeout: 30_000 }).catch(() => {});
   for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
   await rm(root, { recursive: true, force: true });
 }
