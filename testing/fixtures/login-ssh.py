@@ -64,14 +64,17 @@ if mode in ("denied", "timeout", "unreachable", "closed"):
     )
     sys.exit(255)
 assert "-t" in args[:pos]
+# Sign-in runs on its own connection, so closing it hangs up the remote terminal.
+assert "ControlPath=none" in args[:pos]
 assert os.isatty(0)
 if mode == "no-tty":
     os.dup2(os.open("/dev/null", os.O_RDONLY), 0)
 time.sleep(0.06)
 os.chdir(root / "peer")
+# Like a login shell given one command, the session's own process becomes that command.
 os.execve(
     "/bin/sh",
-    ["sh", "-c", args[pos + 2]],
+    ["sh", "-c", "exec " + args[pos + 2]],
     {
         "HOME": str(root / "peer"),
         "PATH": "/usr/bin:/bin",

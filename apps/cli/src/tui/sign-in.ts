@@ -1,4 +1,9 @@
-import { signInIssues, sshSignInIssue, type SignInIssue } from '../accounts/sign-in-errors.ts';
+import {
+  changeInProgress,
+  signInIssues,
+  sshSignInIssue,
+  type SignInIssue,
+} from '../accounts/sign-in-errors.ts';
 import { stripVTControlCharacters } from 'node:util';
 import type { Tool } from '../accounts/config.ts';
 import type { Context } from '../core/context.ts';
@@ -59,8 +64,21 @@ function trustedUrl(tool: Tool, raw: string): URL | undefined {
     !['/oauth/authorize', '/cai/oauth/authorize'].includes(url.pathname)
   )
     return;
+  // Claude Code 2.1 packs the client, scopes and PKCE challenge into one key:
+  // claude.ai/oauth/authorize?<packed>.
+  const [packed = ''] = url.searchParams.keys();
+  const short =
+    url.hostname === 'claude.ai' &&
+    url.pathname === '/oauth/authorize' &&
+    /^[\w-]{44,64}$/.test(packed) &&
+    !url.searchParams.get(packed);
   const clients = url.searchParams.getAll('client_id');
-  if (clients.length !== 1 || clients[0] !== '9d1c250a-e61b-44d9-88ed-5944d1962f5e') return;
+  if (
+    short
+      ? clients.length
+      : clients.length !== 1 || clients[0] !== '9d1c250a-e61b-44d9-88ed-5944d1962f5e'
+  )
+    return;
   if (
     [...url.searchParams.keys()].some(
       (key) => /redirect|return_to|continue_url/i.test(key) && key !== 'redirect_uri',
@@ -111,7 +129,8 @@ export async function runSignIn(
     waitingForCode = false,
     pastePrompt = false,
     submitted = false,
-    providerDone = false;
+    providerDone = false,
+    busy = false;
   let last = '',
     pending = '',
     cancelled = false,
@@ -180,6 +199,7 @@ export async function runSignIn(
     if (line.startsWith('dojo: ')) {
       const fixed = Object.values(signInIssues).find((value) => line.slice(6) === value);
       if (fixed) issue = fixed;
+      else if (line.slice(6) === changeInProgress()) busy = true;
       else if (
         /^dojo: (?:The provider sign-in did not complete|Provider sign-in did not complete)/.test(
           line,
@@ -369,6 +389,7 @@ export async function runSignIn(
     if (remote && !connected)
       throw new Error(signInIssues[transportIssue ?? 'transport'] + recovery());
     if (code === 255 && remote) throw new Error(signInIssues.disconnected + recovery());
+    if (code !== 0 && busy) throw new Error(changeInProgress(remote?.host));
     if (code !== 0)
       throw new Error(
         (issue ??

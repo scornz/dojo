@@ -23,6 +23,8 @@ const interrupt = () => {
 };
 process.on('SIGINT', interrupt);
 process.once('SIGTERM', cancel);
+// A closed terminal or SSH session. Cancelling lets an unfinished sign-in clean up and unlock.
+process.once('SIGHUP', cancel);
 const argv = process.argv.slice(2);
 // `dojo update --version <version>` rules out a top-level --version option, so map it here.
 if (argv[0] === '--version' || argv[0] === '-v') argv[0] = 'version';
@@ -37,4 +39,5 @@ try {
 } finally {
   process.off('SIGINT', interrupt);
   process.off('SIGTERM', cancel);
+  process.off('SIGHUP', cancel);
 }

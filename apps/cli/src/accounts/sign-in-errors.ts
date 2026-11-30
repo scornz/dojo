@@ -21,6 +21,10 @@ export const signInIssues = {
 
 export type SignInIssue = keyof typeof signInIssues;
 
+// Another add, login or remove holds the account lock on that machine.
+export const changeInProgress = (host?: string) =>
+  `Another account change is in progress${host ? ' on ' + host : ''}. Retry after it finishes.`;
+
 export class SignInError extends Error {
   constructor(readonly issue: SignInIssue) {
     super(signInIssues[issue]);

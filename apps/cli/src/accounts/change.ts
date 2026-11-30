@@ -25,6 +25,7 @@ import { saveLogin } from './login-backup.ts';
 import { accountArgument, accountLabel, findAccount, loginCommand } from './naming.ts';
 import { pairAccount } from './pairing.ts';
 import { loginProvider, logoutProvider, providerLoginArgs } from './provider.ts';
+import { changeInProgress } from './sign-in-errors.ts';
 
 const same = (a: Account, b: Account) => a.tool === b.tool && a.name === b.name;
 const normalized = (email: string) => email.trim().toLowerCase();
@@ -100,7 +101,7 @@ async function stopForChange(ctx: Context, account: Account): Promise<void> {
 
 async function lockChanges(context: Context) {
   const release = await acquireLock(join(context.paths.config, 'account-changes.lock'));
-  if (!release) throw new Error('Another account change is in progress. Retry after it finishes.');
+  if (!release) throw new Error(changeInProgress());
   return release;
 }
 

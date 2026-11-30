@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import signal
 import sys
 import time
@@ -43,11 +44,17 @@ elif tool == "claude" and args[:2] == ["auth", "login"]:
         (home / "unsafe-prompt-ready").touch()
         time.sleep(15)
         sys.exit(1)
-    print(
-        "https://claude.com/cai/oauth/authorize?client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback",
-        flush=True,
-    )
+    if (home / "older-claude").exists():
+        print(
+            "https://claude.com/cai/oauth/authorize?client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback",
+            flush=True,
+        )
+    else:
+        # Claude Code 2.1 packs the link's parameters and prints it as a terminal hyperlink.
+        link = "https://claude.ai/oauth/authorize?z-SyntheticPkceChallengeForDojoTestsOnly00000"
+        print(f"\x1b]8;;{link}\x07{link}\x1b]8;;\x07", flush=True)
     print("Paste code here if prompted >", end="", flush=True)
+    assert select.select([0], [], [], 15)[0], "No return code was pasted"
     assert sys.stdin.readline().strip() == "SYNTHETIC_DOJO_BROWSER_RETURN"
     print("Successfully logged in", flush=True)
 elif tool == "codex" and args == ["version"]:
