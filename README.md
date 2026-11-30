@@ -28,6 +28,8 @@ dojo puts your Claude Code and Codex accounts in one place. Keep several logins 
 how much of each one's limits you've used, and continue a Claude conversation on any account. It
 works on your own computer and on machines you reach over SSH.
 
+https://github.com/user-attachments/assets/981af1c5-1a1c-41d6-8693-3a5d5968fdd3
+
 ## Install
 
 dojo runs on macOS (Apple silicon and Intel) and Linux (x64 and arm64).
