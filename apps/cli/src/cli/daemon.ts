@@ -12,6 +12,17 @@ import {
 } from '../daemon/install.ts';
 import { ensureRecovery, runRecovery } from '../daemon/recovery.ts';
 
+const manualHelp = `
+In manual mode you run the daemon yourself, so claude gets your terminal's
+environment and the macOS permissions you gave it. dojo never starts it for you.
+Switch with dojo daemon mode manual, and back with dojo daemon mode service. To
+set up a new install or host this way, set DOJO_DAEMON_MODE=manual when you run
+the install script, dojo for the first time, or dojo host add.
+
+The daemon exits when dojo updates itself, so run it in a loop, such as in tmux:
+
+  tmux new -s dojo 'while :; do dojo daemon run; sleep 1; done'`;
+
 export function registerDaemon(program: Command, context: Context): void {
   const daemon = program.command('daemon').description('Manage the local Dojo daemon');
   registerCodexRestart(daemon, context);
@@ -41,6 +52,7 @@ export function registerDaemon(program: Command, context: Context): void {
     .command('mode')
     .description('Show or change who runs the daemon: a service, or you with dojo daemon run')
     .addArgument(new Argument('[mode]').choices(['service', 'manual']))
+    .addHelpText('after', manualHelp)
     .action(async (mode?: DaemonMode) => {
       const current = await daemonMode(context);
       if (mode === 'service' && current === 'manual' && (await daemonStatus(context)).daemon)
@@ -51,6 +63,7 @@ export function registerDaemon(program: Command, context: Context): void {
   daemon
     .command('run')
     .description('Run the daemon in this terminal')
+    .addHelpText('after', manualHelp)
     .action(async () => {
       await refreshUnit(context).catch(() =>
         context.stderr('Dojo could not update its systemd unit.'),
