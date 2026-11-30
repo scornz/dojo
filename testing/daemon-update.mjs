@@ -75,15 +75,22 @@ fi
 `,
     { mode: 0o755 },
   );
-  await mkdir(join(home, '.dojo', 'host'), { recursive: true });
-  let toml = `hostFolder = ${JSON.stringify(join(home, '.dojo', 'host'))}\n`;
+  await mkdir(join(home, '.dojo'), { recursive: true });
+  let toml = `hostFolder = ${JSON.stringify(home)}\n`;
   for (const tool of ['claude', 'codex']) {
     const email = tool + '@example.invalid';
     await mkdir(join(home, '.' + tool), { recursive: true });
     await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
     toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\n`;
   }
-  await writeFile(join(home, '.claude.json'), JSON.stringify({ remoteDialogSeen: true }));
+  // Claude already approved Remote Control in the home folder.
+  await writeFile(
+    join(home, '.claude.json'),
+    JSON.stringify({
+      remoteDialogSeen: true,
+      projects: { [home]: { hasTrustDialogAccepted: true } },
+    }),
+  );
   // The daemon below runs without DOJO_NO_UPDATE, so keep its update checks offline.
   await writeFile(join(home, '.dojo', 'config.toml'), toml + '\n[updates]\nautomatic = false\n');
   // The installed command reports a new version once, as if dojo had just updated itself.
