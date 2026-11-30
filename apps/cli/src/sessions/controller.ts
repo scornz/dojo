@@ -11,12 +11,7 @@ import { terminateVerified } from '../daemon/state.ts';
 import { processLiveness } from './process.ts';
 import { readClaudeRegistry, readClaudeRecent, type ClaudeSession } from './claude.ts';
 import { readCodexSessions } from './codex.ts';
-import {
-  readResumeTarget,
-  resumeSessionName,
-  slugSessionName,
-  uniqueSessionName,
-} from './resume.ts';
+import { readResumeTarget, resumeSessionName, uniqueSessionName } from './resume.ts';
 import { Tmux, claudeResumeCommand, loginShellCommand, shellQuote } from './tmux.ts';
 import { type RecentSession, type Session } from './types.ts';
 import { WaitingTracker } from './waiting.ts';
@@ -309,12 +304,7 @@ export class SessionController {
           ? 'The original working directory is unavailable.'
           : 'Supply the original working folder with --folder.',
       );
-    const windowName = uniqueSessionName(
-      action === 'continue' || switching
-        ? slugSessionName(name + '-' + value.slice(0, 8))
-        : resumeSessionName(history),
-      new Set(names),
-    );
+    const windowName = uniqueSessionName(resumeSessionName(history), new Set(names));
     const requested = folder;
     const cwd = await realpath(
       requested === '~'
