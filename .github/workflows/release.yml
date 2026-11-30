@@ -1,16 +1,14 @@
 # A v* tag on main runs CI, then drafts the GitHub release with the binaries, manifest.json,
-# install.sh and starting notes from the commits since the last tag. Publishing the draft starts this
-# workflow again, for the npm job alone. AGENTS.md has the steps.
+# install.sh and starting notes from the commits since the last tag. The publish job then waits in
+# the `release` environment, which takes only v* tags, for the owner to read the final notes and
+# approve it. It publishes the draft, and the npm job publishes the same binaries to npm. AGENTS.md
+# has the steps.
 #
 # npm trusts this file, by its name, to publish the packages, so keep the name.
 name: release
 on:
   push:
     tags: ['v*']
-  # A release published by a person or with their gh login. One published with GITHUB_TOKEN starts
-  # no workflow.
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -21,7 +19,6 @@ concurrency:
 
 jobs:
   ci:
-    if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
   draft:
@@ -56,10 +53,25 @@ jobs:
           chmod +x dist/dojo-*
           node scripts/release.mjs
 
+  # Keep this job free of repository code: it only publishes the draft the owner approved.
+  publish:
+    name: publish
+    needs: draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+
   # Publishes the binaries from the published release, so npm gets the same bytes as GitHub.
   npm:
     name: npm
-    if: github.event_name == 'release'
+    needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -73,7 +85,7 @@ jobs:
       - name: Download and check the release's binaries
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
           DOJO_NO_UPDATE: '1'
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'dojo-*' --dir dist
