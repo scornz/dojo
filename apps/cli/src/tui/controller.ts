@@ -1531,27 +1531,34 @@ export class DashboardController {
         ),
       );
       out.push(...desktop([p]));
-      if (a.name !== 'main')
-        out.push(
-          btn(
-            'remove',
-            'Remove profile',
-            () =>
-              this.confirm(
-                'Remove profile',
-                'Sign out and remove ' +
-                  title(a.tool) +
-                  ' ' +
-                  accountLabel(a) +
-                  ' from ' +
-                  p.host.label +
-                  '?',
-                { kind: 'remove-account', tool: a.tool, account: a.name },
-                [p],
-              ),
-            'warn',
-          ),
-        );
+      out.push(
+        btn(
+          'remove',
+          'Remove profile',
+          () =>
+            this.confirm(
+              'Remove profile',
+              a.name === 'main'
+                ? 'Stop tracking the default ' +
+                    title(a.tool) +
+                    ' profile on ' +
+                    p.host.label +
+                    '? ' +
+                    title(a.tool) +
+                    ' stays signed in.'
+                : 'Sign out and remove ' +
+                    title(a.tool) +
+                    ' ' +
+                    accountLabel(a) +
+                    ' from ' +
+                    p.host.label +
+                    '?',
+              { kind: 'remove-account', tool: a.tool, account: a.name },
+              [p],
+            ),
+          'warn',
+        ),
+      );
     }
     return out;
   }

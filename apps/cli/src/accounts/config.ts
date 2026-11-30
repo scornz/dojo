@@ -25,6 +25,9 @@ export const accountSchema = z.object({
   name: accountNameSchema,
   email: z.string().trim().min(1).optional(),
   changePending: z.literal(true).optional(),
+  // Only for a default account. Unset until dojo first sees it signed in, and false once the user
+  // removes it. Its CLI login stays as it is either way.
+  registered: z.boolean().optional(),
   rc: z
     .object({
       primary: z.string().min(1).optional(),
@@ -120,8 +123,33 @@ function accountKey(account: Pick<Account, 'tool' | 'name'>): string {
   return account.tool + '/' + account.name;
 }
 
+// dojo tracks every account it added. It tracks a default account once it sees it signed in, or
+// once the user signs in or adds an account for that tool with dojo, until the user removes it.
+export function isTracked(account: Account): boolean {
+  return account.name !== 'main' || account.registered === true;
+}
+
+// The accounts dojo tracks. editConfig sees all of them.
 export async function readConfig(context: Context): Promise<MachineConfig> {
-  return (await readConfigDocument(context)).config;
+  const { config } = await readConfigDocument(context);
+  return { ...config, accounts: config.accounts.filter(isTracked) };
+}
+
+// Tools whose default account dojo has not seen signed in yet. A removed one stays removed.
+export async function unseenDefaults(context: Context): Promise<Tool[]> {
+  const { accounts } = (await readConfigDocument(context)).config;
+  return toolSchema.options.filter(
+    (tool) => accounts.find((a) => a.tool === tool && a.name === 'main')?.registered === undefined,
+  );
+}
+
+// Tracks the tool's default account. With unseen, only if the user has not removed it.
+export function registerDefault(context: Context, tool: Tool, unseen = false) {
+  return editConfig(context, (config) => {
+    const main = config.accounts.find((a) => a.tool === tool && a.name === 'main');
+    if (!main) config.accounts.push({ tool, name: 'main', registered: true });
+    else if (!unseen || main.registered === undefined) main.registered = true;
+  });
 }
 
 export async function readConfigState(context: Context) {
@@ -171,16 +199,12 @@ export async function editConfig(
   throw new Error('Another process is editing Dojo configuration. Try again.');
 }
 
-export async function adoptMain(context: Context, firstInstall = false): Promise<MachineConfig> {
-  const config = await editConfig(context, (c, existed) => {
+export async function prepareConfig(context: Context, firstInstall = false): Promise<void> {
+  await editConfig(context, (c, existed) => {
     if (firstInstall && !existed) c.tui = { welcomePending: true };
-    for (const tool of toolSchema.options)
-      if (!c.accounts.some((a) => a.tool === tool && a.name === 'main'))
-        c.accounts.push({ tool, name: 'main' });
   });
   // Remove the folder older versions served, if it is still empty. Claude's records of it stay.
   const old = join(context.paths.config, 'host');
   const info = await lstat(old).catch(() => undefined);
   if (info?.isDirectory() && info.uid === process.getuid?.()) await rmdir(old).catch(() => {});
-  return config;
 }

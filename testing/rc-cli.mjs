@@ -76,7 +76,7 @@ try {
         JSON.stringify(h === home ? ['testbox'] : []) +
         '\nhostFolder=' +
         JSON.stringify(join(h, '.dojo', 'host')) +
-        '\n[[accounts]]\ntool="claude"\nname="main"\n',
+        '\n[[accounts]]\ntool="claude"\nname="main"\nregistered=true\n',
     );
   }
   const at = ['--account', 'main', '--host', 'testbox'];

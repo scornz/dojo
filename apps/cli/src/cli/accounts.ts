@@ -47,6 +47,10 @@ export function registerAccountCommands(program: Command, context: Context): voi
   program
     .command('remove <tool> <account>')
     .description('Remove an account from this machine')
+    .addHelpText(
+      'after',
+      '\nRemoving the default account only stops dojo tracking it. The CLI stays signed in.',
+    )
     .action(async (name: string, account: string) =>
       removeAccount(context, parseTool('remove', name), account),
     );

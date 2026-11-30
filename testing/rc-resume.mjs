@@ -84,7 +84,15 @@ try {
       JSON.stringify(join(config, 'host')) +
       '\n' +
       Object.keys(profiles)
-        .map((n) => '[[accounts]]\ntool="claude"\nname="' + n + '"\nemail="' + n + '@x.invalid"')
+        .map(
+          (n) =>
+            '[[accounts]]\ntool="claude"\nname="' +
+            n +
+            '"\nemail="' +
+            n +
+            '@x.invalid"' +
+            (n === 'main' ? '\nregistered=true' : ''),
+        )
         .join('\n') +
       '\n',
   );

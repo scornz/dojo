@@ -12,9 +12,10 @@ import { offerRemoteControl } from '../daemon/claude-projects.ts';
 import { startInstalledDaemon } from '../daemon/install.ts';
 import {
   accountPaths,
-  adoptMain,
   editConfig,
+  prepareConfig,
   readConfig,
+  registerDefault,
   toolSchema,
   type Account,
   type Tool,
@@ -197,7 +198,8 @@ export async function addAccount(context: Context, tool: Tool, pairDevices = tru
   const release = await lockChanges(context);
   let pairing: Account | undefined;
   try {
-    await adoptMain(context);
+    await prepareConfig(context);
+    await registerDefault(context, tool);
     const account = await nextAccount(context, tool);
     await checkProfileRoot(context, account);
     const argv = await providerLoginArgs(context, account);
@@ -327,7 +329,9 @@ export async function loginAccount(
   const release = await lockChanges(context);
   let pairing: Account | undefined;
   try {
-    await adoptMain(context);
+    await prepareConfig(context);
+    if (['main', 'default'].includes(query.trim().toLowerCase()))
+      await registerDefault(context, tool);
     const account = await findAccount(context, query, tool);
     await prepareProfile(context, account);
     const argv = await providerLoginArgs(context, account);
@@ -376,10 +380,19 @@ export async function removeAccount(context: Context, tool: Tool, query: string)
   const release = await lockChanges(context);
   try {
     const account = await findAccount(context, query, tool);
-    if (account.name === 'main')
-      throw new Error(
-        `The default ${provider(tool)} account cannot be removed. It is this machine’s own ~/.${tool} profile.`,
+    if (account.name === 'main') {
+      await editConfig(context, (config) => {
+        const row = config.accounts.find((a) => same(a, account));
+        if (row) row.registered = false;
+      });
+      await ifRunning(context, 'reconcile');
+      context.stdout(
+        context.json
+          ? JSON.stringify({ tool, name: account.name, email: account.email, removed: true })
+          : `Dojo no longer tracks the default ${provider(tool)} account. ${provider(tool)} stays signed in.`,
       );
+      return;
+    }
     const present = await profileExists(context, account);
     await stopForChange(context, account);
     const loggedOut = !present || (await logoutProvider(context, account));

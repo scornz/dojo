@@ -38,7 +38,8 @@ try {
       ['codex/main', 'codex/work', 'claude/work', 'claude/main', 'claude/side']
         .map((key) => {
           const [tool, name] = key.split('/');
-          return `[[accounts]]\ntool = "${tool}"\nname = "${name}"\n`;
+          const tracked = name === 'main' ? 'registered = true\n' : '';
+          return `[[accounts]]\ntool = "${tool}"\nname = "${name}"\n${tracked}`;
         })
         .join(''),
   );
