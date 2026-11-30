@@ -1262,6 +1262,8 @@ else:
             term.wait_text("CLI sign-in")
             term.click("Enable Remote Control")
             term.wait_text("claude.ai/code")
+            # With no folder chosen, the question names the home folder it will serve.
+            term.wait_text("folder (~)")
             assert not (home / "enabled-rc").exists()
             term.click("Enable Remote Control", last=True)
             term.wait_text("Remote Control enabled.")

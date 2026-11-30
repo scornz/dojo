@@ -8,7 +8,13 @@ import type { Tool } from '../accounts/config.ts';
 import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import { signInCommand, type DashboardAction, type SignInAction } from './actions.ts';
-import { describeSettings, pendingNotice, remoteControlNotice } from '../daemon/claude-projects.ts';
+import {
+  describeSettings,
+  homeFolderNotice,
+  pendingNotice,
+  remoteControlNotice,
+  servesHome,
+} from '../daemon/claude-projects.ts';
 import {
   accountItems,
   accountKey,
@@ -1095,8 +1101,9 @@ export class DashboardController {
         accountLabel(p.account) +
         ' on ' +
         (p.host.alias ?? 'this machine') +
-        '. ' +
-        remoteControlNotice,
+        (servesHome(p.account) ? ', in your home folder (~). ' : '. ') +
+        remoteControlNotice +
+        (servesHome(p.account) ? ' ' + homeFolderNotice(p.account, p.host.alias) : ''),
       { kind: 'enable-rc', account: p.account.name, host: p.host.alias },
       [p],
     );

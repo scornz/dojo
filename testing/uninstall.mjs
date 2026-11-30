@@ -49,7 +49,7 @@ try {
   await mkdir(tools, { recursive: true });
   await mkdir(join(home, '.claude'));
   await mkdir(join(home, '.codex', 'sessions'), { recursive: true });
-  await mkdir(join(config, 'host'), { recursive: true });
+  await mkdir(config, { recursive: true });
   for (const [path, text] of Object.entries(kept)) await writeFile(join(home, path), text);
   for (const [path, text] of Object.entries(startup))
     await writeFile(
@@ -62,8 +62,14 @@ try {
     await writeFile(join(home, '.' + tool, 'fixture-account.json'), JSON.stringify({ email }));
     toml += `\n[[accounts]]\ntool = "${tool}"\nname = "main"\nemail = "${email}"\n`;
   }
-  // The main Claude account already answered Claude's Remote Control question.
-  await writeFile(join(home, '.claude.json'), JSON.stringify({ remoteDialogSeen: true }));
+  // The main Claude account already approved Remote Control in the home folder.
+  await writeFile(
+    join(home, '.claude.json'),
+    JSON.stringify({
+      remoteDialogSeen: true,
+      projects: { [home]: { hasTrustDialogAccepted: true } },
+    }),
+  );
   // A reinstall below starts a daemon without DOJO_NO_UPDATE, so turn off its update checks.
   await writeFile(join(config, 'config.toml'), toml + '\n[updates]\nautomatic = false\n');
   const fixture = resolve('testing/fixtures/remote-cli.mjs');

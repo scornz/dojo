@@ -67,10 +67,16 @@ async function configure(accounts) {
       await symlink(join(home, '.claude', 'projects'), join(a.dir, 'projects'));
     }
     await writeFile(join(a.dir, 'fixture-account.json'), JSON.stringify({ email }));
-    // These accounts already answered Claude's Remote Control question.
+    // These accounts already approved Remote Control in the home folder.
     const settings = join(a.name === 'main' ? home : a.dir, '.claude.json');
     if (a.tool === 'claude' && !existsSync(settings))
-      await writeFile(settings, JSON.stringify({ remoteDialogSeen: true }));
+      await writeFile(
+        settings,
+        JSON.stringify({
+          remoteDialogSeen: true,
+          projects: { [home]: { hasTrustDialogAccepted: true } },
+        }),
+      );
     toml +=
       '\n[[accounts]]\ntool = "' + a.tool + '"\nname = "' + a.name + '"\nemail = "' + email + '"\n';
   }
@@ -88,7 +94,7 @@ try {
     process.stdout.write(stdout);
   }
   await mkdir(commands, { recursive: true });
-  await mkdir(join(config, 'host'), { recursive: true });
+  await mkdir(config, { recursive: true });
   for (const tool of ['claude', 'codex'])
     await writeFile(
       join(commands, tool),
@@ -224,7 +230,7 @@ try {
   const { cwd, pid, maxOutputTokens } = JSON.parse(
     await readFile(join(profiles[0].dir, 'fixture-rc.json'), 'utf8'),
   );
-  assert.equal(cwd, join(config, 'host'));
+  assert.equal(cwd, home);
   assert.equal(maxOutputTokens, '4096');
   process.kill(pid, 'SIGTERM');
   const restarted = await wait((s) =>
@@ -248,7 +254,7 @@ try {
   const claudes = [profiles[0], namedClaude];
   await configure([...claudes, profiles[1]]);
   await run('daemon', 'reconcile');
-  const sharedFolder = join(config, 'host');
+  const sharedFolder = home;
   const pair = await wait(async ({ accounts }) => {
     if (accounts.length !== 3 || !accounts.every((a) => a.server.state === 'running')) return false;
     for (const profile of claudes) {
@@ -271,7 +277,7 @@ try {
     healthy.accounts.find(mainCodex).server.pid,
   );
   console.log(
-    'PASS two distinct Claude RC servers share one host folder with account-local login and trust beside one Codex server',
+    'PASS two distinct Claude RC servers share the home folder with account-local login and trust beside one Codex server',
   );
   await writeFile(join(profiles[0].dir, 'fixture-slow-exit'), '');
   await writeFile(join(profiles[1].dir, 'fixture-stop-fails'), '');
