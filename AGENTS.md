@@ -85,6 +85,8 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
   never add an npm token.
 - Self-update, the installer's `latest` link and the Homebrew tap only see published releases, never
   drafts.
+- Agents never approve a deployment, publish a draft release themselves or change the `release`
+  environment's protection rules.
 - To try a build before a release, run `node scripts/preview.mjs`. Unpack the bundle it makes on a
   test machine and run `sh ./install.sh --from-dir "$PWD"` inside it.
 
@@ -93,15 +95,15 @@ To release `v0.2.0`:
 1. Once the version change merges, tag that commit on `main` and push the tag:
    `git tag v0.2.0 && git push origin v0.2.0`. The tag must match the version.
 2. The tag starts the `release` workflow. It runs CI, then drafts the GitHub release with the
-   binaries. Wait for it to pass: `gh run list --workflow release.yml`.
+   binaries. Wait for the `draft` job to pass: `gh run list --workflow release.yml`.
 3. Save the draft's notes with `gh release view v0.2.0 --json body -q .body > .sandbox/notes.md`.
-   They list the commits since the last tag. Rewrite them in the format below.
-4. Publish with your own `gh` login, not `GITHUB_TOKEN`, which starts no workflows:
-   `gh release edit v0.2.0 --notes-file .sandbox/notes.md --draft=false`.
-5. Publishing starts the `npm` job of `release`. Once it passes, check that
-   `npm view @scornz/dojo version` and `gh release view --json tagName` show the new version. The
-   tap's hourly `update` workflow then moves the formula to it. To run it now:
-   `gh workflow run update.yml -R scornz/homebrew-tap`.
+   They list the commits since the last tag. Rewrite them in the format below and save them to the
+   draft, which stays a draft: `gh release edit v0.2.0 --notes-file .sandbox/notes.md`.
+4. Tell the owner the draft is ready. The owner reads it on GitHub and approves the run's `publish`
+   job, which publishes it.
+5. The `npm` job follows. Once it passes, check that `npm view @scornz/dojo version` and
+   `gh release view --json tagName` show the new version. The tap's hourly `update` workflow then
+   moves the formula to it. To run it now: `gh workflow run update.yml -R scornz/homebrew-tap`.
 
 Release notes start with a header and a sentence or two on what the release does, then list the
 changes users see under Features and Fixes. Each bullet is one line ending with its PR number. Leave

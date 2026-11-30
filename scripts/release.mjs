@@ -158,5 +158,5 @@ if (release) {
     'dist/release-notes.md',
     ...files,
   ]);
-  console.log(`Drafted Dojo ${version}. Edit its notes, then publish it.`);
+  console.log(`Drafted Dojo ${version}. Edit its notes before the publish job is approved.`);
 }
