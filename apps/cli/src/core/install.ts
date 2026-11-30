@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { chmod, copyFile, lstat, mkdir, rename, rm } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
-import { createContext, type Context } from './context.ts';
+import type { Context } from './context.ts';
 import { readJson } from './files.ts';
 import {
   fileDigest,
@@ -112,29 +112,14 @@ export async function installBootstrap(
         throw new Error(
           'The installed executable changed during verification. Retry before replacing it.',
         );
-      let stopped = false;
-      if (existing && !manual) {
-        const { daemonStatus } = await import('../daemon/control.ts');
-        if ((await daemonStatus(context)).daemon) {
-          const { stopInstalledDaemon } = await import('../daemon/install.ts');
-          await stopInstalledDaemon(context);
-          stopped = true;
-        }
-      }
-      try {
-        context.signal.throwIfAborted();
-        await rename(temporary, context.paths.executable);
-      } catch (error) {
-        if (stopped) {
-          const { startInstalledDaemon } = await import('../daemon/install.ts');
-          await startInstalledDaemon(
-            createContext({ paths: context.paths, env: context.env, version: context.version }),
-          );
-        }
-        throw error;
-      }
+      context.signal.throwIfAborted();
+      await rename(temporary, context.paths.executable);
       temporary = undefined;
       installed = context.version;
+      if (existing && !manual) {
+        const { handOverDaemon } = await import('../daemon/install.ts');
+        await handOverDaemon(context);
+      }
       if (predecessor) {
         await forgetBundle(context);
         await forgetPreviewUpdates(context);
