@@ -425,6 +425,7 @@ for (const [program, args] of [
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/tui-data.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/plugins.mjs']],
   [resolve('apps/cli/node_modules/.bin/bun'), ['testing/remote-sign-in.mjs', native]],
+  [resolve('apps/cli/node_modules/.bin/bun'), ['testing/sign-in-flow.mjs']],
   [process.execPath, ['testing/tui-theme.mjs']],
   [process.execPath, ['testing/mac-signature.mjs']],
   ['python3', ['testing/tui-pty.py', native]],

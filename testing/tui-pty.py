@@ -653,8 +653,9 @@ def run(binary):
             term.wait_text("•••")
             term.send(b"\r")
             term.wait_text("Sign-in completed.")
-            # A Claude sign-in is followed by its Remote Control question.
+            # A Claude sign-in goes straight on to its Remote Control step.
             term.wait_text("claude.ai/code")
+            term.wait_text("Not now")
             term.send(b"\x1b")
             term.until(lambda: not term.label("claude.ai/code"), "Remote Control question stayed open")
             del accounts[0]["rcConsent"]
@@ -1262,8 +1263,9 @@ else:
             term.wait_text("CLI sign-in")
             term.click("Enable Remote Control")
             term.wait_text("claude.ai/code")
-            # With no folder chosen, the question names the home folder it will serve.
-            term.wait_text("folder (~)")
+            # With no folder chosen, the step offers the home folder.
+            row, column = term.label("Folder")
+            assert term.rows[row + 1][column:].strip().startswith("~"), term.rows[row + 1]
             assert not (home / "enabled-rc").exists()
             term.click("Enable Remote Control", last=True)
             term.wait_text("Remote Control enabled.")

@@ -8,13 +8,7 @@ import type { Tool } from '../accounts/config.ts';
 import { accountLabel, loginCommand } from '../accounts/naming.ts';
 import { HostError, hostObservation, sshAlias, type HostInspection } from '../hosts/remote.ts';
 import { signInCommand, type DashboardAction, type SignInAction } from './actions.ts';
-import {
-  describeSettings,
-  homeFolderNotice,
-  pendingNotice,
-  remoteControlNotice,
-  servesHome,
-} from '../daemon/claude-projects.ts';
+import { describeSettings, pendingNotice, remoteControlNotice } from '../daemon/claude-projects.ts';
 import {
   accountItems,
   accountKey,
@@ -122,6 +116,8 @@ type Sheet = {
   themePreview?: boolean;
   error?: string;
   alternate?: { label: string; act: () => void };
+  // The cancel button's label, when it is not Cancel.
+  dismiss?: string;
   cancel?: () => void;
   apply: () => void;
 };
@@ -1054,33 +1050,42 @@ export class DashboardController {
   }
   actionSucceeded(action: DashboardAction) {
     this.returnToProjects(action);
-    if (
-      (action.kind === 'login' || action.kind === 'add-account') &&
-      action.tool === 'claude' &&
-      action.account
-    )
-      this.rcOffer = { host: action.host, account: action.account };
     if (action.kind === 'login' || action.kind === 'add-account') {
-      const selected =
-        this.route?.kind === 'profile' ? this.activeProfile(this.route.ref) : undefined;
-      if (action.kind === 'login' && selected && verifiedIdentity(selected)) return;
-      if (
-        this.route?.kind === 'profile' &&
-        this.route.ref.host === action.host &&
-        this.route.ref.tool === action.tool &&
-        action.kind === 'login' &&
-        this.route.ref.name === action.account &&
-        this.trail.length
-      )
-        this.restore(this.trail.pop()!);
-      this.visit({ kind: 'host', host: action.host });
+      this.showSignedIn(action);
+      const { account, host } = action;
+      if (action.tool !== 'claude' || !account) return;
+      // A Claude sign-in goes straight on to Remote Control. When the host's dojo does not say
+      // whether it is on, ask once the account's status arrives.
+      if (action.remoteControl === undefined) this.rcOffer = { host, account };
+      else if (!action.remoteControl) {
+        const known = placements(this.hosts()).find(
+          (p) => p.host.alias === host && p.account.tool === 'claude' && p.account.name === account,
+        );
+        const primary = known?.account.rc?.primary;
+        this.remoteControlStep({ account, email: action.email, host, primary }, [], true);
+      }
       return;
     }
     if (action.kind === 'add-host') this.visit({ kind: 'host', host: action.host });
     if (action.kind === 'connect-host' && !this.hosts().some((h) => h.alias === action.host))
       this.addHost({ kind: 'add-host', host: action.host }, undefined, true);
   }
-  // After a Claude sign-in, ask about Remote Control once the account's status arrives.
+  private showSignedIn(action: SignInAction) {
+    const selected =
+      this.route?.kind === 'profile' ? this.activeProfile(this.route.ref) : undefined;
+    if (action.kind === 'login' && selected && verifiedIdentity(selected)) return;
+    if (
+      this.route?.kind === 'profile' &&
+      this.route.ref.host === action.host &&
+      this.route.ref.tool === action.tool &&
+      action.kind === 'login' &&
+      this.route.ref.name === action.account &&
+      this.trail.length
+    )
+      this.restore(this.trail.pop()!);
+    this.visit({ kind: 'host', host: action.host });
+  }
+  // After a Claude sign-in on a host that does not report Remote Control, ask once its status arrives.
   offerRemoteControl() {
     const offer = this.rcOffer;
     if (!offer || this.busy) return;
@@ -1095,18 +1100,97 @@ export class DashboardController {
     if (p.account.rcConsent === false && !this.sheet && !this.panel) this.enableRemoteControl(p);
   }
   private enableRemoteControl(p: Placement) {
-    this.confirm(
-      'Enable Remote Control',
-      'Claude ' +
-        accountLabel(p.account) +
-        ' on ' +
-        (p.host.alias ?? 'this machine') +
-        (servesHome(p.account) ? ', in your home folder (~). ' : '. ') +
-        remoteControlNotice +
-        (servesHome(p.account) ? ' ' + homeFolderNotice(p.account, p.host.alias) : ''),
-      { kind: 'enable-rc', account: p.account.name, host: p.host.alias },
+    const { account, host } = p;
+    this.remoteControlStep(
+      {
+        account: account.name,
+        email: account.email,
+        host: host.alias,
+        primary: account.rc?.primary,
+      },
       [p],
     );
+  }
+  // Turns on Remote Control for the folder it serves. Any other folder is checked on its machine
+  // first, and shown as the exact folder before it is trusted.
+  private remoteControlStep(
+    target: { account: string; email?: string; host?: string; primary?: string },
+    refs: Placement[],
+    afterSignIn = false,
+  ) {
+    const base = { account: target.account, host: target.host };
+    const initial = target.primary ? projectPath(target.primary) : '~';
+    const folder = text('folder', 'Folder');
+    folder.value = initial;
+    folder.cursor = textChars(initial).length;
+    const describe = (exact = false) =>
+      'Claude ' +
+      accountLabel({ name: target.account, email: target.email }) +
+      ' on ' +
+      (target.host ?? 'this machine') +
+      '. ' +
+      remoteControlNotice +
+      ' They can edit any file in this folder.' +
+      (exact ? ' This is the exact folder to trust.' : '');
+    let reviewed: RcReview | undefined;
+    const enable = (review?: RcReview) =>
+      this.run(
+        review?.change
+          ? {
+              kind: 'set-rc-primary',
+              ...base,
+              folder: review.folder,
+              expectedProjects: review.expectedProjects,
+            }
+          : { kind: 'enable-rc', ...base },
+        refs,
+      );
+    const form: Sheet = {
+      title: 'Enable Remote Control',
+      description: describe(),
+      fields: [folder],
+      submit: 'Enable Remote Control',
+      confirm: true,
+      dismiss: afterSignIn ? 'Not now' : undefined,
+      apply: () => {
+        const value = folder.value.trim();
+        if (value === initial) return enable();
+        if (reviewed && value === projectPath(reviewed.folder)) return enable(reviewed);
+        const check = this.hooks.checkRcFolder;
+        if (!value) throw new Error('Enter a folder on the selected machine.');
+        if (!check || this.projectCheck) return;
+        const request = new AbortController();
+        const settle = () => {
+          if (this.projectCheck !== request) return;
+          this.projectCheck = undefined;
+          this.progress = undefined;
+          this.hooks.paint();
+        };
+        this.projectCheck = request;
+        this.progress = 'Checking folder…';
+        form.error = undefined;
+        this.hooks.paint();
+        void check({ ...base, folder: value, action: 'set-primary' }, request.signal)
+          .then((review) => {
+            if (request.signal.aborted || this.sheet !== form) return;
+            reviewed = review;
+            settle();
+            if (folder.value.trim() === projectPath(review.folder)) return enable(review);
+            folder.value = projectPath(review.folder);
+            folder.cursor = textChars(folder.value).length;
+            form.description = describe(true);
+          })
+          .catch((error) => {
+            if (!request.signal.aborted && this.sheet === form)
+              form.error =
+                error instanceof Error ? error.message : 'Could not check the project folder.';
+          })
+          .finally(settle);
+      },
+    };
+    this.openSheet(form);
+    if (this.sheet === form) this.focus = 'field:' + folder.id;
+    this.hooks.paint();
   }
   private viewProjects(p: Placement) {
     const target = this.checkPlacement(p);
@@ -1709,7 +1793,7 @@ export class DashboardController {
       fields,
       error: s.error,
       actions: [
-        this.button('cancel', 'Cancel', () => this.cancelSheet()),
+        this.button('cancel', s.dismiss ?? 'Cancel', () => this.cancelSheet()),
         ...(s.alternate ? [this.button('alternate', s.alternate.label, s.alternate.act)] : []),
         this.button('submit', s.submit, () => s.apply(), s.confirm ? 'warn' : 'accent'),
       ],
