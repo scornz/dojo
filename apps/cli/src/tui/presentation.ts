@@ -134,6 +134,12 @@ function unavailableDesktop({ account, host }: Placement): Metric[] {
   return [{ label: 'Desktop', value: account.desktop.reason ?? 'Unavailable', tone: 'warn' }];
 }
 
+// The desktop app opens only for a profile on this Mac.
+export function needsMacProfile(entries: Placement[], hosts: Machine[]): boolean {
+  const local = hosts.find((h) => !h.alias);
+  return process.platform === 'darwin' && !!local?.status && entries.every((p) => p.host.alias);
+}
+
 function capabilityFields(placements: Placement[]): Metric[] {
   return placements.flatMap(({ account, host }) => {
     const scope = placements.length > 1 ? ' · ' + host.label : '';
@@ -459,7 +465,13 @@ export function accountItems(
           detail: {
             title: primary ? accountLabel({ name: 'main', email }) : email,
             subtitle: provider + ' account',
-            fields: [...fields, ...entries.flatMap(unavailableDesktop)],
+            fields: [
+              ...fields,
+              ...entries.flatMap(unavailableDesktop),
+              ...(needsMacProfile(entries, allHosts)
+                ? [{ label: 'Desktop', value: 'Sign in to this account on this Mac first.' }]
+                : []),
+            ],
           },
         };
       });
