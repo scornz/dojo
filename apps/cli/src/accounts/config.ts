@@ -67,13 +67,21 @@ export const providerAuthOverrides = [
   'CODEX_API_KEY',
 ] as const;
 
+// An added Claude account reaches the shared projects folder through a link into ~/.claude, and
+// Claude Code asks before it writes through a link into its own config. Pointing memory at the
+// shared folder itself lets Claude save memory without asking, as it does for the default account.
+export const claudeMemoryVariable = 'CLAUDE_CODE_REMOTE_MEMORY_DIR';
+
 export function accountEnv(context: Context, account: Account): NodeJS.ProcessEnv {
   const { config } = accountPaths(context, account);
   const env: NodeJS.ProcessEnv = { ...context.env };
   for (const key of providerAuthOverrides) env[key] = undefined;
   if (account.tool === 'claude') {
-    if (account.name === 'main') env.CLAUDE_CONFIG_DIR = undefined;
-    else env.CLAUDE_CONFIG_DIR = config;
+    const named = account.name !== 'main';
+    env.CLAUDE_CONFIG_DIR = named ? config : undefined;
+    env[claudeMemoryVariable] = named
+      ? accountPaths(context, { tool: 'claude', name: 'main' }).config
+      : undefined;
   } else {
     env.CODEX_HOME = config;
     if (account.name !== 'main') env.CODEX_SQLITE_HOME = undefined;

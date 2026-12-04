@@ -239,6 +239,8 @@ try {
               'HOME=' + h,
               '--env',
               'CLAUDE_CONFIG_DIR=' + config,
+              '--env',
+              'CLAUDE_CODE_REMOTE_MEMORY_DIR=' + join(h, '.claude'),
               '--args',
               '--user-data-dir=' + join(h, '.dojo/claude/work/desktop'),
             ]),

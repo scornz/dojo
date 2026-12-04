@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { accountEnv, providerAuthOverrides, type Account } from '../accounts/config.ts';
+import {
+  accountEnv,
+  claudeMemoryVariable,
+  providerAuthOverrides,
+  type Account,
+} from '../accounts/config.ts';
 import { checkProfileRoot, ensureLaunchDirectory } from '../accounts/layout.ts';
 import type { Context } from '../core/context.ts';
 
@@ -14,6 +19,7 @@ export function terminalCommand(context: Context, account: Account, directory: s
   const shell = env.SHELL || '/bin/sh';
   const providerVariable = account.tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
   const keys = ['HOME', 'PATH', providerVariable];
+  if (account.tool === 'claude') keys.push(claudeMemoryVariable);
   if (account.tool === 'codex' && account.name !== 'main') keys.push('CODEX_SQLITE_HOME');
   if (env.SSH_AUTH_SOCK) keys.push('SSH_AUTH_SOCK');
   if (env.DOJO_NO_UPDATE === '1') keys.push('DOJO_NO_UPDATE');
