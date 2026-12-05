@@ -29,8 +29,14 @@ try {
       run('/usr/bin/codesign', ['--verify', '--strict', file]);
       if (target === `darwin-${process.arch}`) assert.equal(run(file, []), 'signed');
     }
-    await rm(file);
     console.log(`PASS a ${target} build gets a code signature that matches every page`);
+    if (process.platform === 'darwin') {
+      // A release signs with codesign, which hashes 16 KiB pages on arm64.
+      run('/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', 'dojo', file]);
+      checkMacSignature(await readFile(file), target);
+      console.log(`PASS the release check reads codesign's signature of a ${target} build`);
+    }
+    await rm(file);
   }
 } finally {
   await rm(root, { recursive: true, force: true });

@@ -73,12 +73,14 @@ export function checkMacSignature(bytes, name) {
     const cd = blob.subarray(blob.readUInt32BE(16 + 8 * i));
     if (cd.readUInt32BE(0) !== 0xfade0c02) continue;
     directories++;
+    // codesign hashes 16 KiB pages on arm64, where signMac uses 4 KiB.
     const hashes = cd.readUInt32BE(16),
-      slots = cd.readUInt32BE(28);
-    if (cd.readUInt32BE(32) !== limit || slots !== Math.ceil(limit / page) || cd[37] !== 2)
+      slots = cd.readUInt32BE(28),
+      size = 2 ** cd[39];
+    if (cd.readUInt32BE(32) !== limit || slots !== Math.ceil(limit / size) || cd[37] !== 2)
       throw new Error(`${name} has a code signature that does not cover the file.`);
     for (let p = 0; p < slots; p++) {
-      const hash = sha256(bytes.subarray(p * page, Math.min(limit, (p + 1) * page)));
+      const hash = sha256(bytes.subarray(p * size, Math.min(limit, (p + 1) * size)));
       if (!hash.equals(cd.subarray(hashes + 32 * p, hashes + 32 * (p + 1))))
         throw new Error(`${name} has a wrong code signature hash for page ${p}.`);
     }
