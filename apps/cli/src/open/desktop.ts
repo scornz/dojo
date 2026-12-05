@@ -1,7 +1,13 @@
 import { join } from 'node:path';
 import { acquireLock } from '../core/lock.ts';
 import { setTimeout as pause } from 'node:timers/promises';
-import { accountEnv, accountPaths, readConfig, type Account } from '../accounts/config.ts';
+import {
+  accountEnv,
+  accountPaths,
+  claudeMemoryVariable,
+  readConfig,
+  type Account,
+} from '../accounts/config.ts';
 import { prepareDesktopDirectory } from '../accounts/layout.ts';
 import type { Context } from '../core/context.ts';
 import { daemonStatus } from '../daemon/control.ts';
@@ -48,6 +54,8 @@ async function openAccountWindow(context: Context, account: Account): Promise<vo
     const { config } = accountPaths(context, account);
     const key = account.tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
     argv.push('-n', '--env', 'HOME=' + context.paths.home, '--env', key + '=' + config);
+    if (account.tool === 'claude')
+      argv.push('--env', claudeMemoryVariable + '=' + env[claudeMemoryVariable]);
     // LaunchServices can supply its own environment. Codex's explicit sqlite_home setting still wins.
     if (account.tool === 'codex') argv.push('--env', 'CODEX_SQLITE_HOME=' + config);
     if (env.SSH_AUTH_SOCK) argv.push('--env', 'SSH_AUTH_SOCK=' + env.SSH_AUTH_SOCK);

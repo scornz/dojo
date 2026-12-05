@@ -3,7 +3,13 @@ import { ensureClaudeTrust } from '../daemon/providers.ts';
 import { realpath, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountEnv, accountPaths, readConfig, type Account } from '../accounts/config.ts';
+import {
+  accountEnv,
+  accountPaths,
+  claudeMemoryVariable,
+  readConfig,
+  type Account,
+} from '../accounts/config.ts';
 import { readAccountIdentity } from '../accounts/identity.ts';
 import { readJson, writeJson } from '../core/files.ts';
 import type { Context } from '../core/context.ts';
@@ -325,8 +331,11 @@ export class SessionController {
     const args = claudeResumeCommand('claude', windowName, value);
     const lane =
       name === 'main'
-        ? ['-u', 'CLAUDE_CONFIG_DIR']
-        : ['CLAUDE_CONFIG_DIR=' + accountPaths(this.ctx, account).config];
+        ? ['-u', 'CLAUDE_CONFIG_DIR', '-u', claudeMemoryVariable]
+        : [
+            'CLAUDE_CONFIG_DIR=' + accountPaths(this.ctx, account).config,
+            claudeMemoryVariable + '=' + accountEnv(this.ctx, account)[claudeMemoryVariable],
+          ];
     const unset = [
       'CLAUDE_CODE_OAUTH_TOKEN',
       'ANTHROPIC_API_KEY',
