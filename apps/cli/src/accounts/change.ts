@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { createContext, type Context } from '../core/context.ts';
 import { acquireLock } from '../core/lock.ts';
 import { daemonRequest } from '../daemon/control.ts';
-import { offerRemoteControl } from '../daemon/claude-projects.ts';
+import { offerRemoteControl, remoteControlReady } from '../daemon/claude-projects.ts';
 import { startInstalledDaemon } from '../daemon/install.ts';
 import {
   accountPaths,
@@ -194,6 +194,19 @@ async function pair(context: Context, account: Account | undefined): Promise<voi
   }
 }
 
+// The dashboard reads this to ask about Remote Control right after a Claude sign-in.
+async function answer(context: Context, account: Account): Promise<string> {
+  const { tool, name, email } = account;
+  return JSON.stringify({
+    tool,
+    name,
+    email,
+    ...(tool === 'claude' && {
+      remoteControl: await remoteControlReady(context, account).catch(() => undefined),
+    }),
+  });
+}
+
 export async function addAccount(context: Context, tool: Tool, pairDevices = true): Promise<void> {
   const release = await lockChanges(context);
   let pairing: Account | undefined;
@@ -219,9 +232,7 @@ export async function addAccount(context: Context, tool: Tool, pairDevices = tru
       account.email = email;
       const relayReady = await activate(context, account);
       context.stdout(
-        context.json
-          ? JSON.stringify({ tool, name: account.name, email })
-          : `Added ${provider(tool)} account ${email}.`,
+        context.json ? await answer(context, account) : `Added ${provider(tool)} account ${email}.`,
       );
       pairing = pairingAfter(context, account, relayReady, pairDevices);
     } catch (error) {
@@ -354,7 +365,7 @@ export async function loginAccount(
       const relayReady = await activate(context, signedIn);
       context.stdout(
         context.json
-          ? JSON.stringify({ tool, name: account.name, email })
+          ? await answer(context, signedIn)
           : `${provider(tool)} ${accountLabel(signedIn)} is signed in.`,
       );
       pairing = pairingAfter(context, signedIn, relayReady, options.pair !== false);

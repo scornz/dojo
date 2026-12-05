@@ -30,9 +30,24 @@ export type DashboardAction =
       expectedProcess: string;
     }
   | { kind: 'enable-rc'; account: string; host?: string }
-  // dojo picks a new account's id. It is filled in once the account is added.
-  | { kind: 'add-account'; tool: Tool; host?: string; account?: string }
-  | { kind: 'login'; tool: Tool; account: string; email?: string; host?: string }
+  // dojo picks a new account's id. It and the rest of the sign-in answer are filled in once the
+  // account is signed in. remoteControl is unset when the host's dojo does not report it.
+  | {
+      kind: 'add-account';
+      tool: Tool;
+      host?: string;
+      account?: string;
+      email?: string;
+      remoteControl?: boolean;
+    }
+  | {
+      kind: 'login';
+      tool: Tool;
+      account: string;
+      email?: string;
+      host?: string;
+      remoteControl?: boolean;
+    }
   | { kind: 'remove-account' | 'desktop' | 'terminal'; tool: Tool; account: string }
   | {
       kind: 'add-host';
@@ -193,14 +208,16 @@ export async function runDashboardAction(
     if (!auth) throw new Error('Sign-in needs an active dashboard dialog.');
     const session =
       remote === undefined ? undefined : await registeredLoginSession(context, remote, args);
-    const name = await runSignIn(
+    const answer = await runSignIn(
       context,
       action.tool,
       session?.argv ?? [...launcher, ...args],
       auth,
       session && { marker: session.marker, host: session.host, command: signInCommand(action) },
     );
-    if (action.kind === 'add-account') action.account = name;
+    if (action.kind === 'add-account') action.account = answer?.name;
+    action.email = answer?.email ?? action.email;
+    action.remoteControl = answer?.remoteControl;
     return;
   }
   const result =

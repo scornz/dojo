@@ -42,6 +42,12 @@ export interface SignInControls {
   send: (value: string) => void;
   cancel: () => void;
 }
+// What dojo reports once it has signed an account in.
+export interface SignedIn {
+  name: string;
+  email?: string;
+  remoteControl?: boolean;
+}
 export interface SignInEvents {
   update: (prompt: SignInPrompt) => void;
   ready: (controls: SignInControls) => void;
@@ -121,7 +127,7 @@ export async function runSignIn(
   argv: string[],
   events: SignInEvents,
   remote?: { host: string; marker: string; command: string },
-): Promise<string | undefined> {
+): Promise<SignedIn | undefined> {
   context.signal.throwIfAborted();
   const name = tool === 'codex' ? 'Codex' : 'Claude';
   let url: URL | undefined,
@@ -140,7 +146,7 @@ export async function runSignIn(
     slow = false;
   let issue: string | undefined;
   let connected = !remote;
-  let signedIn: string | undefined;
+  let signedIn: SignedIn | undefined;
   let transportIssue: SignInIssue | undefined;
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
   const recovery = () =>
@@ -157,18 +163,21 @@ export async function runSignIn(
       ? 'Connecting to ' + remote!.host + '…'
       : providerDone
         ? 'Verifying this account…'
-        : tool === 'codex' && url
-          ? 'Enter this code at auth.openai.com/codex/device. Only continue if you started this sign-in.'
-          : canPaste
-            ? 'Finish signing in, then paste the return code from your browser.'
-            : url
-              ? 'Continue in your browser, then return here.'
-              : 'Waiting for ' + name + ' sign-in…';
+        : submitted
+          ? 'Signing in…'
+          : tool === 'codex' && url
+            ? 'Enter this code at auth.openai.com/codex/device. Only continue if you started this sign-in.'
+            : canPaste
+              ? 'Finish in your browser. If it shows a code, paste it here.'
+              : url
+                ? 'Continue in your browser, then return here.'
+                : 'Waiting for ' + name + ' sign-in…';
+    const canOpen = !!url && !providerDone && !submitted;
     const nativeHelp = slow && connected && !providerDone && !url && !canPaste;
-    const key = [message, !!url, deviceCode, canPaste, nativeHelp].join('|');
+    const key = [message, canOpen, deviceCode, canPaste, nativeHelp].join('|');
     if (key !== last) {
       last = key;
-      events.update({ message, canOpen: !!url && !providerDone, canPaste, deviceCode, nativeHelp });
+      events.update({ message, canOpen, canPaste, deviceCode, nativeHelp });
     }
   };
   function observe(text: string, complete: boolean) {
@@ -192,7 +201,13 @@ export async function runSignIn(
     if (complete && line.startsWith('{')) {
       try {
         const answer = JSON.parse(line);
-        if (typeof answer?.name === 'string') signedIn = answer.name;
+        if (typeof answer?.name === 'string')
+          signedIn = {
+            name: answer.name,
+            email: typeof answer.email === 'string' ? answer.email : undefined,
+            remoteControl:
+              typeof answer.remoteControl === 'boolean' ? answer.remoteControl : undefined,
+          };
       } catch {}
       return;
     }
@@ -373,6 +388,8 @@ export async function runSignIn(
         )
           throw new Error('Paste a single return code from the provider.');
         submitted = true;
+        // Without echo no newline ends the prompt line, so the provider's next line starts fresh.
+        pending = '';
         // Keep canonical input semantics without echoing private return codes back into the PTY.
         child.terminal.localFlags &= ~8;
         child.terminal.write(value + '\r');
