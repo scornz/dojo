@@ -285,11 +285,29 @@ try {
   press(c, 'detail:profile:' + accountKey(local));
   assert.equal(c.model().detail.title, claudeA.email + ' · default');
   assert.ok(labels(c).includes('Open desktop app'));
+  const elsewhere = 'away@example.invalid';
+  const away = dashboard();
+  away.data = {
+    ...mac,
+    hosts: [mac.hosts[0], machine('peer-one', [account('claude', 'work', elsewhere, undefined)])],
+  };
+  const remoteOnly = away.model().detail;
+  assert.equal(remoteOnly.title, elsewhere);
+  assert.deepEqual(remoteOnly.fields.at(-1), {
+    label: 'Desktop',
+    value: 'Sign in to this account on this Mac first.',
+  });
+  assert.deepEqual(labels(away), ['Sign in on this Mac']);
+  press(away, remoteOnly.actions[0].id);
+  assert.deepEqual(executed.at(-1), { kind: 'add-account', tool: 'claude' });
+  runOn('linux');
+  assert.deepEqual(labels(away), []);
+  assert.ok(!away.model().detail.fields.some((m) => m.label === 'Desktop'));
 } finally {
   Object.defineProperty(process, 'platform', platform);
 }
 console.log(
-  'PASS overview accounts open the local desktop app on macOS, show why it is unavailable, and keep the profile button',
+  'PASS overview accounts open the local desktop app on macOS, show why it is unavailable or needs a Mac sign-in, and keep the profile button',
 );
 
 const hosts = dashboard();

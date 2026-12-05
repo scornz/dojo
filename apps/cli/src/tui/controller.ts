@@ -25,6 +25,7 @@ import {
   type Item,
   id,
   machines,
+  needsMacProfile,
   metrics,
   sessionGaps,
   placements,
@@ -1404,7 +1405,14 @@ export class DashboardController {
         ),
       );
     };
-    if (e.kind === 'group') return desktop(e.entries);
+    if (e.kind === 'group')
+      return needsMacProfile(e.entries, this.hosts())
+        ? [
+            btn('mac-sign-in', 'Sign in on this Mac', () =>
+              this.run({ kind: 'add-account', tool: e.entries[0].account.tool }),
+            ),
+          ]
+        : desktop(e.entries);
     if (e.kind === 'host') {
       const h = e.host,
         out: Control[] = [];
