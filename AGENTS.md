@@ -92,9 +92,9 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
 - Only the `publish` job signs the Mac binaries, with the Developer ID certificate in the `release`
   environment. Other builds keep an ad-hoc signature. macOS checks privacy grants, such as Screen
   Recording, against the identifier `dojo` and the certificate's team, so never change either.
-- To try the signed Mac binaries before a release, ask the owner, then push an rc tag such as
-  `v0.2.0-rc.1`. Once the owner approves its `publish` job, the run keeps them as its
-  `dojo-darwin-signed` artifact. An rc tag drafts and publishes nothing.
+- To try the signed Mac binaries before a release, ask the owner, then push an rc tag of the version
+  in `apps/cli/package.json`, such as `v0.2.0-rc.1`. Once the owner approves its `publish` job, the
+  run keeps them as its `dojo-darwin-signed` artifact. An rc tag drafts and publishes nothing.
 
 To release `v0.2.0`:
 
