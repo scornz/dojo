@@ -3,9 +3,9 @@
 # the `release` environment, which takes only v* tags, for the owner to read the final notes and
 # approve it. It signs the Mac binaries with the Developer ID certificate only that environment
 # holds, puts them in the draft and publishes it, and the npm job publishes the same binaries to
-# npm. An rc tag, such as v0.5.0-rc.1, only builds and signs, to test the signed binaries before a
-# release: its publish job keeps them as the run's artifact and drafts and publishes nothing.
-# AGENTS.md has the steps.
+# npm. An rc tag on main, such as v0.5.0-rc.1, only builds and signs, to test the signed binaries
+# before a release: its publish job keeps them as the run's artifact and drafts and publishes
+# nothing. AGENTS.md has the steps.
 #
 # npm trusts this file, by its name and the `npm` environment, to publish the packages, so keep the
 # name. Only v* tags can deploy to that environment, so a branch's copy of this file can't publish.
@@ -76,7 +76,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # The draft job checks this too, but an rc tag skips it.
+      - name: Require a tag on main
+        run: git merge-base --is-ancestor HEAD origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
