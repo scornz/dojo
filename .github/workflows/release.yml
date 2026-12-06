@@ -17,8 +17,11 @@ on:
 permissions:
   contents: read
 
+# Releases run one at a time. Each rc tag runs on its own, so a release waiting for approval can't
+# hold up a test.
 concurrency:
-  group: dojo-release
+  group:
+    dojo-release${{ contains(github.ref_name, '-rc.') && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -87,6 +90,13 @@ jobs:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
         run: sh scripts/sign-mac.sh dist/dojo-darwin-arm64 dist/dojo-darwin-x64
+      - name: Install Rosetta
+        run: |
+          if arch -x86_64 /usr/bin/true 2> /dev/null; then
+            echo "Rosetta is installed."
+          else
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
       - name: Check the Mac code signatures
         env:
           DOJO_NO_UPDATE: '1'
