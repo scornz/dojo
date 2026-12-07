@@ -89,6 +89,13 @@ need. `pnpm compile linux-x64` builds one. Keep scratch files in `.sandbox/`, wh
   environment's protection rules.
 - To try a build before a release, run `node scripts/preview.mjs`. Unpack the bundle it makes on a
   test machine and run `sh ./install.sh --from-dir "$PWD"` inside it.
+- Only the `publish` job signs the Mac binaries, with the Developer ID certificate in the `release`
+  environment. Other builds keep an ad-hoc signature. macOS checks privacy grants, such as Screen
+  Recording, against the identifier `dojo` and the certificate's team, so never change either.
+- To try the signed Mac binaries before a release, ask the owner, then push an rc tag of the version
+  in `apps/cli/package.json`, such as `v0.2.0-rc.1`, on a commit on `main`. Once the owner approves
+  its `publish` job, the run keeps them as its `dojo-darwin-signed` artifact. An rc tag drafts and
+  publishes nothing.
 
 To release `v0.2.0`:
 
@@ -100,7 +107,7 @@ To release `v0.2.0`:
    They list the commits since the last tag. Rewrite them in the format below and save them to the
    draft, which stays a draft: `gh release edit v0.2.0 --notes-file .sandbox/notes.md`.
 4. Tell the owner the draft is ready. The owner reads it on GitHub and approves the run's `publish`
-   job, which publishes it.
+   job, which signs the Mac binaries, puts them in the draft and publishes it.
 5. The `npm` job follows. Once it passes, check that `npm view @scornz/dojo version` and
    `gh release view --json tagName` show the new version. The tap's hourly `update` workflow then
    moves the formula to it. To run it now: `gh workflow run update.yml -R scornz/homebrew-tap`.

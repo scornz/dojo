@@ -14,10 +14,10 @@ const { version, releaseStage } = JSON.parse(readFileSync('apps/cli/package.json
 if (!['stable', 'prerelease'].includes(releaseStage)) throw new Error('Invalid release stage.');
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version.');
 const tag = `v${version}`;
-if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== tag)
-  throw new Error(
-    `Triggering tag ${process.env.GITHUB_REF_NAME ?? '(missing)'} does not match package version ${tag}.`,
-  );
+const ref = process.env.GITHUB_REF_NAME ?? '(missing)';
+// An rc tag, such as v0.2.0-rc.1, tests the signed binaries of the version in package.json.
+if (process.env.GITHUB_REF_TYPE === 'tag' && ref !== tag && !ref.startsWith(`${tag}-rc.`))
+  throw new Error(`Triggering tag ${ref} does not match package version ${tag}.`);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const targets = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
 const assets = {};

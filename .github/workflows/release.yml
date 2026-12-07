@@ -1,8 +1,11 @@
 # A v* tag on main runs CI, then drafts the GitHub release with the binaries, manifest.json,
 # install.sh and starting notes from the commits since the last tag. The publish job then waits in
 # the `release` environment, which takes only v* tags, for the owner to read the final notes and
-# approve it. It publishes the draft, and the npm job publishes the same binaries to npm. AGENTS.md
-# has the steps.
+# approve it. It signs the Mac binaries with the Developer ID certificate only that environment
+# holds, puts them in the draft and publishes it, and the npm job publishes the same binaries to
+# npm. An rc tag on main, such as v0.5.0-rc.1, only builds and signs, to test the signed binaries
+# before a release: its publish job keeps them as the run's artifact and drafts and publishes
+# nothing. AGENTS.md has the steps.
 #
 # npm trusts this file, by its name and the `npm` environment, to publish the packages, so keep the
 # name. Only v* tags can deploy to that environment, so a branch's copy of this file can't publish.
@@ -14,8 +17,11 @@ on:
 permissions:
   contents: read
 
+# Releases run one at a time. Each rc tag runs on its own, so a release waiting for approval can't
+# hold up a test.
 concurrency:
-  group: dojo-release
+  group:
+    dojo-release${{ contains(github.ref_name, '-rc.') && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +31,7 @@ jobs:
   draft:
     name: draft
     needs: ci
+    if: ${{ !contains(github.ref_name, '-rc.') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -54,25 +61,93 @@ jobs:
           chmod +x dist/dojo-*
           node scripts/release.mjs
 
-  # Keep this job free of repository code: it only publishes the draft the owner approved.
+  # The only job that can read the signing certificate, and only once the owner approves it.
   publish:
     name: publish
-    needs: draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    needs: [ci, draft]
+    if:
+      ${{ !cancelled() && needs.ci.result == 'success' && (needs.draft.result == 'success' ||
+      contains(github.ref_name, '-rc.')) }}
+    runs-on: macos-15
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The draft job checks this too, but an rc tag skips it.
+      - name: Require a tag on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dojo-*
+          path: dist
+          merge-multiple: true
+      - name: Sign the Mac binaries
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: sh scripts/sign-mac.sh dist/dojo-darwin-arm64 dist/dojo-darwin-x64
+      - name: Install Rosetta
+        run: |
+          if arch -x86_64 /usr/bin/true 2> /dev/null; then
+            echo "Rosetta is installed."
+          else
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+      - name: Check the Mac code signatures
+        env:
+          DOJO_NO_UPDATE: '1'
+        run: |
+          # macOS checks a privacy grant against this requirement, so every release must keep it:
+          # the identifier dojo and the Developer ID team, never a cdhash.
+          expected='designated => identifier dojo and anchor apple generic'
+          expected="$expected and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */"
+          expected="$expected and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */"
+          expected="$expected and certificate leaf[subject.OU] = \"3LDJLL8NP5\""
+          chmod +x dist/dojo-*
+          for binary in dist/dojo-darwin-*; do
+            codesign --verify --strict --verbose=2 "$binary"
+            requirement="$(codesign -d -r- "$binary" 2> /dev/null)"
+            if [ "$requirement" != "$expected" ]; then
+              echo "::error::$binary has the designated requirement: $requirement"
+              exit 1
+            fi
+          done
+          dist/dojo-darwin-arm64 version
+          arch -x86_64 dist/dojo-darwin-x64 version
+      - name: Keep the signed binaries
+        if: contains(github.ref_name, '-rc.')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dojo-darwin-signed
+          path: dist/dojo-darwin-*
+          if-no-files-found: error
+          retention-days: 3
+      # release.mjs replaces the draft's binaries, manifest.json and install.sh and keeps its notes.
       - name: Publish the draft
+        if: ${{ !contains(github.ref_name, '-rc.') }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          DOJO_RELEASE_REPOSITORY: ${{ github.repository }}
+          DOJO_NO_UPDATE: '1'
+        run: |
+          export HOME="$GITHUB_WORKSPACE/.sandbox/home"
+          mkdir -p "$HOME"
+          node scripts/release.mjs
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
 
   # Publishes the binaries from the published release, so npm gets the same bytes as GitHub.
   npm:
     name: npm
     needs: publish
+    if: ${{ !contains(github.ref_name, '-rc.') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm
