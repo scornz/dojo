@@ -32,7 +32,8 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password
   > /dev/null
 # codesign looks up the certificate's chain in the search list.
 xargs security list-keychains -d user -s "$keychain" < "$work/searched"
-identity="$(security find-identity -p codesigning "$keychain" | awk '$1 == "1)" { print $2 }')"
+# A trusted identity is listed twice, as matching and as valid.
+identity="$(security find-identity -p codesigning "$keychain" | awk '$1 == "1)" { print $2; exit }')"
 [ -n "$identity" ] || { echo 'MACOS_CERT_P12 holds no code signing identity.' >&2; exit 1; }
 for binary; do
   codesign --force --sign "$identity" --keychain "$keychain" --identifier dojo --timestamp \
